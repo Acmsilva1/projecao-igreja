@@ -95,7 +95,7 @@ Sem `DATA_DIR`, o banco fica em `server/.data/` (ignorado pelo git) e é semeado
 - `GET /updates/<arquivo>` (estático, com suporte a Range).
 - Painel: `/login`, `/admin`, `/admin/songs/new`, `/admin/songs/<n>`. API autenticada: `POST /api/auth/login`, `GET|POST /api/songs`, `GET|PUT|DELETE /api/songs/<n>`.
 - No painel, as estrofes ficam num campo de texto, na ordem de projeção, separadas por uma linha só com `---` (muitas estrofes têm linha em branco no meio).
-- Cookie `HttpOnly` + `SameSite=Strict` e checagem de `Origin` em toda requisição que altera dados.
+- Cookie `HttpOnly` + `SameSite=Lax` e checagem de `Origin` em toda requisição que altera dados.
 
 ## Deploy na VPS
 

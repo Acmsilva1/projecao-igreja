@@ -58,7 +58,7 @@ test("edição pelo painel e pela API incrementa a versão e entra no snapshot",
   const ok = await login();
   assert.equal(ok.status, 200);
   const cookie = ok.headers.get("set-cookie").split(";")[0];
-  assert.match(ok.headers.get("set-cookie"), /HttpOnly; SameSite=Strict/);
+  assert.match(ok.headers.get("set-cookie"), /HttpOnly; SameSite=Lax/);
 
   const current = await (await fetch(`${base}/api/songs/1`, { headers: { cookie } })).json();
   const put = await fetch(`${base}/api/songs/1`, {
@@ -125,7 +125,7 @@ test("login lembrado por 90 dias, logout limpa e sessão sobrevive a reinício",
   const response = await login();
   const setCookie = response.headers.get("set-cookie");
   assert.match(setCookie, /Max-Age=7776000/);
-  assert.match(setCookie, /HttpOnly; SameSite=Strict/);
+  assert.match(setCookie, /HttpOnly; SameSite=Lax/);
   const expires = Date.parse(/Expires=([^;]+)/.exec(setCookie)[1]);
   assert.ok(Math.abs(expires - (Date.now() + 90 * 24 * 3600 * 1000)) < 60_000);
   const cookie = setCookie.split(";")[0];

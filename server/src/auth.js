@@ -30,7 +30,7 @@ export function createAuth(config) {
 
   function cookie(value, maxAgeSeconds, secure) {
     const expires = new Date(Date.now() + maxAgeSeconds * 1000).toUTCString();
-    return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}; Expires=${expires}${secure ? "; Secure" : ""}`;
+    return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}; Expires=${expires}${secure ? "; Secure" : ""}`;
   }
 
   function issueCookie(secure) {
