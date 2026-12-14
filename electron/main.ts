@@ -431,7 +431,7 @@ function registerIpc() {
   ipcMain.handle("bible:getChapter", (event, bookId: unknown, chapter: unknown) => {
     assertOperator(event);
     if (!database) throw new Error("Banco local indisponível");
-    if (typeof bookId !== "string" || !/^[a-z0-9-]{1,24}$/i.test(bookId)
+    if (typeof bookId !== "string" || !/^[\p{L}0-9-]{1,24}$/iu.test(bookId)
       || typeof chapter !== "number" || !Number.isInteger(chapter) || chapter < 1 || chapter > 200) {
       throw new Error("Referência bíblica inválida");
     }
@@ -479,7 +479,7 @@ function registerIpc() {
 
   ipcMain.handle("projection:showBibleVerses", (event, bookId: unknown, chapter: unknown, startVerse: unknown, endVerse: unknown) => {
     assertOperator(event);
-    if (typeof bookId !== "string" || !/^[a-z0-9-]{1,24}$/i.test(bookId)
+    if (typeof bookId !== "string" || !/^[\p{L}0-9-]{1,24}$/iu.test(bookId)
       || typeof chapter !== "number" || !Number.isInteger(chapter) || chapter < 1 || chapter > 200
       || typeof startVerse !== "number" || !Number.isInteger(startVerse) || startVerse < 1
       || typeof endVerse !== "number" || !Number.isInteger(endVerse) || endVerse < startVerse || endVerse - startVerse > 2) {
