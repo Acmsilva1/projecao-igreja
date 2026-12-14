@@ -1,0 +1,580 @@
+import { app, BrowserWindow, dialog, ipcMain, screen, session } from "electron";
+import Database from "better-sqlite3";
+import path from "node:path";
+import fs from "node:fs";
+import { randomUUID } from "node:crypto";
+import { execFile } from "node:child_process";
+
+type ProjectionState = {
+  mode: "STANDBY" | "CONTENT";
+  contentType: "song" | "bible" | null;
+  text: string;
+  songId: string | null;
+  songNumber: number | null;
+  songTitle: string | null;
+  slidePosition: number | null;
+  slideCount: number | null;
+  bibleBookId: string | null;
+  bibleChapter: number | null;
+  bibleStartVerse: number | null;
+  bibleEndVerse: number | null;
+  backgroundDataUrl: string | null;
+  backgroundSource: "windows" | "custom" | null;
+  songBackgroundDataUrl: string | null;
+};
+
+let operatorWindow: BrowserWindow | null = null;
+let projectionWindow: BrowserWindow | null = null;
+let database: Database.Database | null = null;
+let projectionState: ProjectionState = {
+  mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
+  songTitle: null, slidePosition: null, slideCount: null,
+  bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null,
+  backgroundDataUrl: null, backgroundSource: null, songBackgroundDataUrl: null,
+};
+const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+
+function seedDatabasePath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "data", "projecao.sqlite")
+    : path.join(app.getAppPath(), "data", "projecao.sqlite");
+}
+
+function readSongBackgroundDataUrl() {
+  const backgroundPath = app.isPackaged
+    ? path.join(process.resourcesPath, "data", "projection-background.png")
+    : path.join(app.getAppPath(), "data", "projection-background.png");
+  return readImageDataUrl(backgroundPath);
+}
+
+function openUserDatabase() {
+  const userDataPath = app.getPath("userData");
+  fs.mkdirSync(userDataPath, { recursive: true });
+  const userDbPath = path.join(userDataPath, "projecao.sqlite");
+  if (!fs.existsSync(userDbPath)) fs.copyFileSync(seedDatabasePath(), userDbPath);
+  database = new Database(userDbPath);
+  database.pragma("foreign_keys = ON");
+  projectionState.backgroundDataUrl = readCustomBackgroundDataUrl();
+  projectionState.backgroundSource = projectionState.backgroundDataUrl ? "custom" : null;
+  return database;
+}
+
+function isOperator(sender: Electron.WebContents) {
+  return operatorWindow !== null && sender === operatorWindow.webContents;
+}
+
+function assertOperator(event: Electron.IpcMainInvokeEvent) {
+  if (!isOperator(event.sender)) throw new Error("Origem IPC não autorizada");
+}
+
+function isProjection(sender: Electron.WebContents) {
+  return projectionWindow !== null && sender === projectionWindow.webContents;
+}
+
+function assertOperatorOrProjection(event: Electron.IpcMainInvokeEvent) {
+  if (!isOperator(event.sender) && !isProjection(event.sender)) {
+    throw new Error("Origem IPC não autorizada");
+  }
+}
+
+function readCustomBackgroundDataUrl() {
+  if (!database) return null;
+  const setting = database.prepare(
+    "SELECT value_json FROM settings WHERE key='projection_background'",
+  ).get() as { value_json: string } | undefined;
+  if (!setting) return null;
+  try {
+    const relativePath = JSON.parse(setting.value_json) as unknown;
+    if (typeof relativePath !== "string") return null;
+    const userDataPath = app.getPath("userData");
+    const assetsPath = path.resolve(userDataPath, "assets");
+    const absolutePath = path.resolve(userDataPath, relativePath);
+    if (!absolutePath.startsWith(`${assetsPath}${path.sep}`)) return null;
+    return readImageDataUrl(absolutePath);
+  } catch {
+    return null;
+  }
+}
+
+function readImageDataUrl(imagePath: string) {
+  try {
+    if (!fs.existsSync(imagePath)) return null;
+    const stat = fs.statSync(imagePath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > 40 * 1024 * 1024) return null;
+    const image = fs.readFileSync(imagePath);
+    const extension = path.extname(imagePath).toLowerCase();
+    const mimeByExtension: Record<string, string> = {
+      ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+      ".webp": "image/webp", ".bmp": "image/bmp",
+    };
+    const mime = image.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+      ? "image/png"
+      : image[0] === 0xff && image[1] === 0xd8
+        ? "image/jpeg"
+        : image.toString("ascii", 0, 4) === "RIFF" && image.toString("ascii", 8, 12) === "WEBP"
+          ? "image/webp"
+          : image.toString("ascii", 0, 2) === "BM"
+            ? "image/bmp"
+            : mimeByExtension[extension];
+    if (!mime) return null;
+    return `data:${mime};base64,${image.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+function readWindowsWallpaperDataUrl(): Promise<string | null> {
+  if (process.platform !== "win32") return Promise.resolve(null);
+  const cachedWallpaperPath = path.join(
+    app.getPath("appData"), "Microsoft", "Windows", "Themes", "TranscodedWallpaper",
+  );
+  const cachedWallpaper = readImageDataUrl(cachedWallpaperPath);
+  if (cachedWallpaper) return Promise.resolve(cachedWallpaper);
+
+  const powershellScript = "$ErrorActionPreference='SilentlyContinue'; $p=(Get-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name WallPaper).WallPaper; if ($p) { [Console]::Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($p))) }";
+  return new Promise((resolve) => {
+    const fallback = () => resolve(
+      readImageDataUrl(cachedWallpaperPath)
+      ?? readImageDataUrl(path.join(process.env.WINDIR ?? "C:\\Windows", "Web", "Wallpaper", "Windows", "img0.jpg")),
+    );
+    try {
+      execFile(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-Command", powershellScript],
+        { encoding: "utf8", windowsHide: true, timeout: 4000, maxBuffer: 1024 * 1024 },
+        (error, stdout) => {
+          let candidate = "";
+          if (!error && stdout.trim()) {
+            try {
+              candidate = Buffer.from(stdout.trim(), "base64").toString("utf8");
+            } catch {
+              candidate = "";
+            }
+          }
+          candidate = candidate.replace(/%([^%]+)%/g, (match, name: string) => process.env[name] ?? match);
+          const wallpaper = candidate ? readImageDataUrl(candidate) : null;
+          if (wallpaper) resolve(wallpaper);
+          else fallback();
+        },
+      );
+    } catch {
+      fallback();
+    }
+  });
+}
+
+function returnToStandby() {
+  projectionState = {
+    ...projectionState,
+    mode: "STANDBY",
+    contentType: null,
+    text: "",
+    songId: null,
+    songNumber: null,
+    songTitle: null,
+    slidePosition: null,
+    slideCount: null,
+    bibleBookId: null,
+    bibleChapter: null,
+    bibleStartVerse: null,
+    bibleEndVerse: null,
+  };
+  broadcastProjection();
+}
+
+function projectSongSlide(songId: string, slidePosition: number) {
+  if (!database) throw new Error("Banco local indisponível");
+  const slide = database.prepare(
+    `SELECT s.id AS song_id,s.number,s.title,ss.position,ss.text,
+       (SELECT count(*) FROM song_slides all_slides WHERE all_slides.song_id=s.id) AS slide_count
+     FROM songs s JOIN song_slides ss ON ss.song_id=s.id
+     WHERE s.id=? AND ss.position=?`,
+  ).get(songId, slidePosition) as {
+    song_id: string; number: number; title: string; position: number; text: string; slide_count: number;
+  } | undefined;
+  if (!slide) throw new Error("Estrofe não encontrada na base local");
+  projectionState = {
+    ...projectionState,
+    mode: "CONTENT",
+    contentType: "song",
+    text: slide.text,
+    songId: slide.song_id,
+    songNumber: slide.number,
+    songTitle: slide.title,
+    slidePosition: slide.position,
+    slideCount: slide.slide_count,
+    bibleBookId: null,
+    bibleChapter: null,
+    bibleStartVerse: null,
+    bibleEndVerse: null,
+  };
+  broadcastProjection();
+  return projectionState;
+}
+
+function navigateLiveSlide(direction: -1 | 1) {
+  if (projectionState.contentType === "bible" && projectionState.bibleBookId && projectionState.bibleChapter && projectionState.bibleStartVerse && projectionState.bibleEndVerse) {
+    const count = database?.prepare(
+      "SELECT count(*) AS count FROM bible_verses WHERE book_id=? AND chapter=?",
+    ).get(projectionState.bibleBookId, projectionState.bibleChapter) as { count: number } | undefined;
+    if (!count?.count) return projectionState;
+    const rangeLength = projectionState.bibleEndVerse - projectionState.bibleStartVerse;
+    const nextStart = Math.max(1, Math.min(count.count - rangeLength, projectionState.bibleStartVerse + direction));
+    return projectBibleVerses(projectionState.bibleBookId, projectionState.bibleChapter, nextStart, nextStart + rangeLength);
+  }
+  if (!projectionState.songId || !projectionState.slidePosition || !projectionState.slideCount) {
+    return projectionState;
+  }
+  const nextPosition = Math.max(1, Math.min(
+    projectionState.slideCount,
+    projectionState.slidePosition + direction,
+  ));
+  if (nextPosition === projectionState.slidePosition) return projectionState;
+  return projectSongSlide(projectionState.songId, nextPosition);
+}
+
+function projectBibleVerses(bookId: string, chapter: number, startVerse: number, endVerse: number) {
+  if (!database) throw new Error("Banco local indisponível");
+  const book = database.prepare("SELECT id,name FROM bible_books WHERE id=?").get(bookId) as { id: string; name: string } | undefined;
+  if (!book) throw new Error("Livro bíblico não encontrado");
+  const verses = database.prepare(
+    `SELECT verse,text FROM bible_verses WHERE book_id=? AND chapter=? AND verse BETWEEN ? AND ? ORDER BY verse`,
+  ).all(bookId, chapter, startVerse, endVerse) as Array<{ verse: number; text: string }>;
+  if (!verses.length || verses.length !== endVerse - startVerse + 1) throw new Error("Versículo não encontrado na base local");
+  projectionState = {
+    ...projectionState,
+    mode: "CONTENT",
+    contentType: "bible",
+    text: verses.map((verse) => `${verse.verse}. ${verse.text}`).join("\n"),
+    songId: null,
+    songNumber: null,
+    songTitle: `${book.name} ${chapter}:${startVerse}${endVerse > startVerse ? `-${endVerse}` : ""}`,
+    slidePosition: startVerse,
+    slideCount: verses.length,
+    bibleBookId: bookId,
+    bibleChapter: chapter,
+    bibleStartVerse: startVerse,
+    bibleEndVerse: endVerse,
+  };
+  broadcastProjection();
+  return projectionState;
+}
+
+function registerEscapeShortcut(window: BrowserWindow) {
+  window.webContents.on("before-input-event", (event, input) => {
+    if (input.type === "keyDown" && input.key === "Escape") {
+      event.preventDefault();
+      returnToStandby();
+    }
+  });
+}
+
+function normalizeSearch(value: string) {
+  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
+}
+
+function broadcastProjection() {
+  if (projectionWindow && !projectionWindow.isDestroyed()) {
+    projectionWindow.webContents.send("projection:state", projectionState);
+  }
+  if (operatorWindow && !operatorWindow.isDestroyed()) {
+    operatorWindow.webContents.send("projection:state", projectionState);
+  }
+}
+
+async function loadWindow(window: BrowserWindow, route: string) {
+  if (devServerUrl) {
+    await window.loadURL(`${devServerUrl}/?view=${route}`);
+    return;
+  }
+  await window.loadFile(path.join(app.getAppPath(), "dist", "index.html"), {
+    query: { view: route },
+  });
+}
+
+function reportWindowLoadError(error: unknown) {
+  const detail = error instanceof Error ? error.message : String(error);
+  console.error("Falha ao carregar a interface do app:", detail);
+}
+
+function createOperatorWindow() {
+  operatorWindow = new BrowserWindow({
+    width: 1420,
+    height: 900,
+    minWidth: 1120,
+    minHeight: 640,
+    title: "Projeção Igreja",
+    backgroundColor: "#10131b",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  operatorWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  registerEscapeShortcut(operatorWindow);
+  operatorWindow.webContents.on("will-navigate", (event, url) => {
+    const allowed = devServerUrl ? url.startsWith(devServerUrl) : url.startsWith("file://");
+    if (!allowed) event.preventDefault();
+  });
+  void loadWindow(operatorWindow, "operator").catch((error: unknown) => {
+    reportWindowLoadError(error);
+  });
+  operatorWindow.on("closed", () => {
+    operatorWindow = null;
+    if (projectionWindow && !projectionWindow.isDestroyed()) projectionWindow.close();
+  });
+}
+
+function createProjectionWindow() {
+  const primaryDisplayId = screen.getPrimaryDisplay().id;
+  const display = screen.getAllDisplays().find((item) => item.id !== primaryDisplayId);
+  if (!display) return;
+  projectionWindow = new BrowserWindow({
+    x: display.bounds.x,
+    y: display.bounds.y,
+    width: display.bounds.width,
+    height: display.bounds.height,
+    frame: false,
+    fullscreen: true,
+    show: false,
+    skipTaskbar: true,
+    backgroundColor: "#000000",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  projectionWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  registerEscapeShortcut(projectionWindow);
+  projectionWindow.webContents.on("will-navigate", (event, url) => {
+    const allowed = devServerUrl ? url.startsWith(devServerUrl) : url.startsWith("file://");
+    if (!allowed) event.preventDefault();
+  });
+  void loadWindow(projectionWindow, "projection").catch((error: unknown) => {
+    reportWindowLoadError(error);
+  });
+  projectionWindow.once("ready-to-show", () => projectionWindow?.showInactive());
+  projectionWindow.on("closed", () => { projectionWindow = null; });
+}
+
+function registerIpc() {
+  ipcMain.handle("app:bootstrap", (event) => {
+    assertOperator(event);
+    if (!database) throw new Error("Banco local indisponível");
+    const books = database.prepare(
+      "SELECT id, name, abbreviation, canonical_order FROM bible_books ORDER BY canonical_order",
+    ).all();
+    const verseCount = database.prepare("SELECT count(*) AS count FROM bible_verses").get() as { count: number };
+    const slideCount = database.prepare("SELECT count(*) AS count FROM source_pptx_slides").get() as { count: number };
+    const songCount = database.prepare("SELECT count(*) AS count FROM songs").get() as { count: number };
+    const songSlideCount = database.prepare("SELECT count(*) AS count FROM song_slides").get() as { count: number };
+    return {
+      books,
+      verseCount: verseCount.count,
+      sourceSlides: slideCount.count,
+      songCount: songCount.count,
+      songSlides: songSlideCount.count,
+    };
+  });
+
+  ipcMain.handle("songs:search", (event, searchValue: unknown) => {
+    assertOperator(event);
+    if (!database) throw new Error("Banco local indisponível");
+    if (typeof searchValue !== "string" || searchValue.length > 120) {
+      throw new Error("Busca de louvores inválida");
+    }
+    const query = normalizeSearch(searchValue.trim());
+    const tokens = query.match(/[\p{L}\p{N}]+/gu) ?? [];
+    const ftsQuery = tokens.map((token) => `"${token.replaceAll('"', '""')}"*`).join(" AND ");
+    const exactNumber = /^\d{1,3}$/.test(query) ? Number(query) : -1;
+    if (!query) {
+      return database.prepare(
+        "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count FROM songs s JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT 1000",
+      ).all();
+    }
+    const likeQuery = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
+    if (ftsQuery) {
+      return database.prepare(
+        `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
+         FROM songs s JOIN song_slides sl ON sl.song_id=s.id
+         WHERE s.normalized_title LIKE ? ESCAPE '\\'
+            OR s.number = ?
+            OR s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ?)
+         GROUP BY s.id ORDER BY s.number LIMIT 100`,
+      ).all(likeQuery, exactNumber, ftsQuery);
+    }
+    return database.prepare(
+      "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count FROM songs s JOIN song_slides sl ON sl.song_id=s.id WHERE s.normalized_title LIKE ? ESCAPE '\\' GROUP BY s.id ORDER BY s.number LIMIT 100",
+    ).all(likeQuery);
+  });
+
+  ipcMain.handle("songs:get", (event, id: unknown) => {
+    assertOperator(event);
+    if (!database) throw new Error("Banco local indisponível");
+    if (typeof id !== "string" || !/^collection-2027:\d{3}$/.test(id)) {
+      throw new Error("Identificador de louvor inválido");
+    }
+    const song = database.prepare(
+      "SELECT id,number,title FROM songs WHERE id=?",
+    ).get(id);
+    if (!song) return null;
+    const slides = database.prepare(
+      "SELECT position,text FROM song_slides WHERE song_id=? ORDER BY position",
+    ).all(id);
+    return { ...song, slides };
+  });
+
+  ipcMain.handle("bible:getChapter", (event, bookId: unknown, chapter: unknown) => {
+    assertOperator(event);
+    if (!database) throw new Error("Banco local indisponível");
+    if (typeof bookId !== "string" || !/^[a-z0-9-]{1,24}$/i.test(bookId)
+      || typeof chapter !== "number" || !Number.isInteger(chapter) || chapter < 1 || chapter > 200) {
+      throw new Error("Referência bíblica inválida");
+    }
+    const book = database.prepare("SELECT id,name FROM bible_books WHERE id=?").get(bookId) as { id: string; name: string } | undefined;
+    if (!book) throw new Error("Livro bíblico não encontrado");
+    const chapterCount = database.prepare("SELECT count(DISTINCT chapter) AS count FROM bible_verses WHERE book_id=?").get(bookId) as { count: number };
+    if (chapter > chapterCount.count) throw new Error("Capítulo não encontrado na base local");
+    const verses = database.prepare(
+      "SELECT verse,text FROM bible_verses WHERE book_id=? AND chapter=? ORDER BY verse",
+    ).all(bookId, chapter) as Array<{ verse: number; text: string }>;
+    return { book, chapter, chapterCount: chapterCount.count, verses };
+  });
+
+  ipcMain.handle("app:displays", (event) => {
+    assertOperator(event);
+    return screen.getAllDisplays().map((display, index) => ({
+      id: String(display.id),
+      label: index === 0 ? "Monitor principal" : `Monitor ${index + 1}`,
+      bounds: display.bounds,
+      primary: display.id === screen.getPrimaryDisplay().id,
+    }));
+  });
+
+  ipcMain.handle("projection:getState", (event) => {
+    assertOperatorOrProjection(event);
+    return projectionState;
+  });
+
+  ipcMain.handle("projection:standby", (event) => {
+    assertOperatorOrProjection(event);
+    returnToStandby();
+    return projectionState;
+  });
+
+  ipcMain.handle("projection:showSongSlide", (event, songId: unknown, slidePosition: unknown) => {
+    assertOperator(event);
+    if (typeof songId !== "string" || !/^collection-2027:\d{3}$/.test(songId)) {
+      throw new Error("Identificador de louvor inválido");
+    }
+    if (typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1 || slidePosition > 100) {
+      throw new Error("Número de estrofe inválido");
+    }
+    return projectSongSlide(songId, slidePosition);
+  });
+
+  ipcMain.handle("projection:showBibleVerses", (event, bookId: unknown, chapter: unknown, startVerse: unknown, endVerse: unknown) => {
+    assertOperator(event);
+    if (typeof bookId !== "string" || !/^[a-z0-9-]{1,24}$/i.test(bookId)
+      || typeof chapter !== "number" || !Number.isInteger(chapter) || chapter < 1 || chapter > 200
+      || typeof startVerse !== "number" || !Number.isInteger(startVerse) || startVerse < 1
+      || typeof endVerse !== "number" || !Number.isInteger(endVerse) || endVerse < startVerse || endVerse - startVerse > 2) {
+      throw new Error("Seleção de versículos inválida (máximo de 3 por slide)");
+    }
+    return projectBibleVerses(bookId, chapter, startVerse, endVerse);
+  });
+
+  ipcMain.handle("projection:navigate", (event, direction: unknown) => {
+    assertOperatorOrProjection(event);
+    if (direction !== -1 && direction !== 1) throw new Error("Direção de navegação inválida");
+    return navigateLiveSlide(direction);
+  });
+
+  ipcMain.handle("settings:chooseBackground", async (event) => {
+    assertOperator(event);
+    if (!database || !operatorWindow) throw new Error("App indisponível");
+    const result = await dialog.showOpenDialog(operatorWindow, {
+      title: "Escolher fundo da projeção",
+      properties: ["openFile"],
+      filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp"] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) return projectionState;
+    const sourcePath = result.filePaths[0];
+    const extension = path.extname(sourcePath).toLowerCase();
+    if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
+      throw new Error("Formato de imagem não suportado");
+    }
+    if (fs.statSync(sourcePath).size > 25 * 1024 * 1024) {
+      throw new Error("A imagem deve ter no máximo 25 MB");
+    }
+    const assetsPath = path.join(app.getPath("userData"), "assets");
+    fs.mkdirSync(assetsPath, { recursive: true });
+    const storedName = `projection-background-${randomUUID()}${extension}`;
+    const destinationPath = path.join(assetsPath, storedName);
+    fs.copyFileSync(sourcePath, destinationPath);
+    const relativePath = path.posix.join("assets", storedName);
+    database.prepare(
+      `INSERT INTO settings(key,value_json) VALUES('projection_background',?)
+       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
+    ).run(JSON.stringify(relativePath));
+    const backgroundDataUrl = readCustomBackgroundDataUrl();
+    projectionState = {
+      ...projectionState,
+      backgroundDataUrl,
+      backgroundSource: backgroundDataUrl ? "custom" : null,
+    };
+    broadcastProjection();
+    return projectionState;
+  });
+}
+
+app.whenReady().then(async () => {
+  if (!devServerUrl) {
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          "Content-Security-Policy": [
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+          ],
+        },
+      });
+    });
+  }
+  openUserDatabase();
+  projectionState.songBackgroundDataUrl = readSongBackgroundDataUrl();
+  if (!projectionState.backgroundDataUrl) {
+    projectionState.backgroundDataUrl = await readWindowsWallpaperDataUrl();
+    projectionState.backgroundSource = projectionState.backgroundDataUrl ? "windows" : null;
+  }
+  registerIpc();
+  createOperatorWindow();
+  createProjectionWindow();
+
+  screen.on("display-added", () => {
+    if (!projectionWindow) createProjectionWindow();
+  });
+  screen.on("display-removed", () => {
+    if (screen.getAllDisplays().length < 2 && projectionWindow && !projectionWindow.isDestroyed()) {
+      returnToStandby();
+      projectionWindow.close();
+    }
+  });
+});
+
+app.on("window-all-closed", () => {
+  database?.close();
+  database = null;
+  if (process.platform !== "darwin") app.quit();
+});
+
+app.on("activate", () => {
+  if (BrowserWindow.getAllWindows().length === 0) {
+    createOperatorWindow();
+    createProjectionWindow();
+  }
+});

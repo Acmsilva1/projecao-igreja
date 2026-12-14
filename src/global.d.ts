@@ -1,0 +1,59 @@
+type ProjectionState = {
+  mode: "STANDBY" | "CONTENT";
+  contentType: "song" | "bible" | null;
+  text: string;
+  songId: string | null;
+  songNumber: number | null;
+  songTitle: string | null;
+  slidePosition: number | null;
+  slideCount: number | null;
+  bibleBookId: string | null;
+  bibleChapter: number | null;
+  bibleStartVerse: number | null;
+  bibleEndVerse: number | null;
+  backgroundDataUrl: string | null;
+  backgroundSource: "windows" | "custom" | null;
+  songBackgroundDataUrl: string | null;
+};
+type DisplayInfo = {
+  id: string;
+  label: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  primary: boolean;
+};
+type SongSummary = { id: string; number: number; title: string; slide_count: number };
+type SongDetails = {
+  id: string;
+  number: number;
+  title: string;
+  slides: Array<{ position: number; text: string }>;
+};
+type BibleChapter = {
+  book: { id: string; name: string };
+  chapter: number;
+  chapterCount: number;
+  verses: Array<{ verse: number; text: string }>;
+};
+
+interface Window {
+  projectionApp: {
+    bootstrap: () => Promise<{
+      books: Array<{ id: string; name: string; abbreviation: string; canonical_order: number }>;
+      verseCount: number;
+      sourceSlides: number;
+      songCount: number;
+      songSlides: number;
+    }>;
+    listDisplays: () => Promise<DisplayInfo[]>;
+    searchSongs: (query: string) => Promise<SongSummary[]>;
+    getSong: (id: string) => Promise<SongDetails | null>;
+    getBibleChapter: (bookId: string, chapter: number) => Promise<BibleChapter>;
+    getProjectionState: () => Promise<ProjectionState>;
+    showSongSlide: (songId: string, slidePosition: number) => Promise<ProjectionState>;
+    showBibleVerses: (bookId: string, chapter: number, startVerse: number, endVerse: number) => Promise<ProjectionState>;
+    navigateLive: (direction: -1 | 1) => Promise<ProjectionState>;
+    standby: () => Promise<ProjectionState>;
+    chooseBackground: () => Promise<ProjectionState>;
+    onProjectionState: (callback: (state: ProjectionState) => void) => () => void;
+  };
+}

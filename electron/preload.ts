@@ -1,0 +1,63 @@
+import { contextBridge, ipcRenderer } from "electron";
+
+type ProjectionState = {
+  mode: "STANDBY" | "CONTENT";
+  contentType: "song" | "bible" | null;
+  text: string;
+  songId: string | null;
+  songNumber: number | null;
+  songTitle: string | null;
+  slidePosition: number | null;
+  slideCount: number | null;
+  bibleBookId: string | null;
+  bibleChapter: number | null;
+  bibleStartVerse: number | null;
+  bibleEndVerse: number | null;
+  backgroundDataUrl: string | null;
+  backgroundSource: "windows" | "custom" | null;
+  songBackgroundDataUrl: string | null;
+};
+type DisplayInfo = {
+  id: string;
+  label: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  primary: boolean;
+};
+type SongSummary = { id: string; number: number; title: string; slide_count: number };
+type SongDetails = {
+  id: string;
+  number: number;
+  title: string;
+  slides: Array<{ position: number; text: string }>;
+};
+type BibleChapter = {
+  book: { id: string; name: string };
+  chapter: number;
+  chapterCount: number;
+  verses: Array<{ verse: number; text: string }>;
+};
+
+const api = {
+  bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
+  listDisplays: (): Promise<DisplayInfo[]> => ipcRenderer.invoke("app:displays"),
+  searchSongs: (query: string): Promise<SongSummary[]> => ipcRenderer.invoke("songs:search", query),
+  getSong: (id: string): Promise<SongDetails | null> => ipcRenderer.invoke("songs:get", id),
+  getBibleChapter: (bookId: string, chapter: number): Promise<BibleChapter> =>
+    ipcRenderer.invoke("bible:getChapter", bookId, chapter),
+  getProjectionState: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:getState"),
+  showSongSlide: (songId: string, slidePosition: number): Promise<ProjectionState> =>
+    ipcRenderer.invoke("projection:showSongSlide", songId, slidePosition),
+  showBibleVerses: (bookId: string, chapter: number, startVerse: number, endVerse: number): Promise<ProjectionState> =>
+    ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, startVerse, endVerse),
+  navigateLive: (direction: -1 | 1): Promise<ProjectionState> =>
+    ipcRenderer.invoke("projection:navigate", direction),
+  standby: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:standby"),
+  chooseBackground: (): Promise<ProjectionState> => ipcRenderer.invoke("settings:chooseBackground"),
+  onProjectionState: (callback: (state: ProjectionState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: ProjectionState) => callback(state);
+    ipcRenderer.on("projection:state", listener);
+    return () => ipcRenderer.removeListener("projection:state", listener);
+  },
+};
+
+contextBridge.exposeInMainWorld("projectionApp", api);

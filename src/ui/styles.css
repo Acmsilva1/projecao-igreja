@@ -1,0 +1,97 @@
+:root { font-family: 'Segoe UI', sans-serif; color: #e9eaf1; background: #10131b; font-synthesis: none; text-rendering: optimizeLegibility; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 1120px; min-height: 100vh; }
+button, input { font: inherit; }
+button { color: inherit; }
+.operator-app { min-height: 100vh; display: flex; flex-direction: column; background: radial-gradient(ellipse at 55% -20%, #20283a 0%, #10131b 52%); }
+.topbar { height: 70px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; border-bottom: 1px solid #282c39; background: #12151df2; }
+.brand { display: flex; align-items: center; gap: 11px; font: 800 14px 'Segoe UI', sans-serif; letter-spacing: .09em; color: #f1f1f5; }
+.brand-symbol { color: #a8a5ff; font-size: 25px; line-height: 1; }
+.brand-light { font-weight: 500; color: #8b90a0; }
+.live-indicator { display: flex; align-items: center; gap: 9px; font-size: 10px; font-weight: 700; letter-spacing: .14em; color: #a4a9b8; }
+.live-dot,.connection-dot,.warning-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #7770ec; box-shadow: 0 0 12px #7770ec88; }
+.workspace { flex: 1; display: grid; grid-template-columns: 190px minmax(500px, 1fr) 310px; min-height: 0; overflow: hidden; }
+.sidebar { position: relative; padding: 30px 14px; border-right: 1px solid #282c39; background: #1417208c; }
+.section-label,.eyebrow { margin: 0; color: #858b9c; font-size: 10px; font-weight: 700; letter-spacing: .16em; }
+.section-label { padding: 0 13px 15px; }
+.nav-item { width: 100%; height: 45px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: 8px; padding: 0 13px; background: transparent; color: #a9adba; text-align: left; font-size: 13px; }
+.nav-item span:first-child { width: 18px; color: #858b9b; font-size: 16px; text-align: center; }
+.nav-item.active { color: #e8e7ff; background: #7770ec1e; }
+.nav-item.active span:first-child { color: #a7a1ff; }
+.nav-count { margin-left: auto; color: #747a89; font-size: 11px; }
+.sidebar-bottom { position: absolute; bottom: 24px; left: 27px; display: flex; align-items: center; gap: 9px; color: #7e8493; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.connection-dot { width: 7px; height: 7px; background: #63c89b; box-shadow: 0 0 9px #63c89b66; }
+.library-panel { min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: 25px 22px 20px; }
+h1,h2,p { margin-top: 0; }
+h1 { margin: 10px 0 8px; font: 700 clamp(25px, 2.3vw, 34px) 'Segoe UI', sans-serif; letter-spacing: -.04em; }
+.intro { margin-bottom: 29px; color: #989eac; font-size: 13px; }
+.search-box { height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; border: 1px solid #333846; border-radius: 9px; padding: 0 14px; background: #171a24; color: #8b90a0; }
+.search-box > span { font-size: 22px; }
+.search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #e9eaf1; font-size: 12px; }
+.search-box input::placeholder { color: #747a89; }
+kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #858b9a; font: 10px 'Segoe UI', sans-serif; white-space: nowrap; }
+.empty-library { max-width: 460px; margin: clamp(70px, 12vh, 150px) auto 0; text-align: center; }
+.song-browser { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(180px, .8fr) minmax(260px, 1.2fr); gap: 14px; margin-top: 16px; }
+.bible-browser { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.bible-controls { flex-shrink: 0; display: grid; grid-template-columns: minmax(170px, 2fr) repeat(3, minmax(80px, .7fr)); gap: 10px; }
+.bible-controls label { display: grid; gap: 6px; color: #858b9c; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.bible-controls select { min-width: 0; height: 38px; border: 1px solid #333846; border-radius: 7px; padding: 0 9px; background: #171a24; color: #e9eaf1; font-size: 12px; }
+.bible-verse-list { min-height: 0; flex: 1; overflow: auto; display: grid; align-content: start; gap: 7px; border: 1px solid #2d3240; border-radius: 9px; padding: 10px; background: #141720a8; }
+.bible-verse { display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; align-items: start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 9px; background: #191c26; }
+.bible-verse.selected { border-color: #7770ec; background: #7770ec12; }
+.bible-verse-number { padding-top: 1px; color: #aaa5ff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.bible-verse p { margin: 0; color: #e2e4ec; font-size: 11px; line-height: 1.5; }
+.bible-verse button { border: 1px solid #464b5a; border-radius: 5px; padding: 5px 8px; background: #222632; color: #d2d3de; font-size: 9px; cursor: pointer; }
+.song-results,.song-detail { min-height: 0; overflow: auto; border: 1px solid #2d3240; border-radius: 9px; background: #141720a8; }
+.song-results { padding: 9px; }
+.results-heading { padding: 7px 8px 10px; color: #858b9c; font-size: 9px; font-weight: 700; letter-spacing: .14em; }
+.song-result { width: 100%; display: flex; align-items: flex-start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 10px 8px; background: transparent; text-align: left; cursor: pointer; }
+.song-result:hover { background: #1b1e29; }
+.song-result.selected { border-color: #7770ec66; background: #7770ec20; }
+.song-number { min-width: 30px; padding-top: 1px; color: #aaa5ff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.song-result-copy { min-width: 0; display: grid; gap: 4px; }
+.song-result-title { overflow: hidden; color: #e2e4eb; font-size: 11px; line-height: 1.35; text-overflow: ellipsis; }
+.song-slide-count { color: #7d8391; font-size: 9px; }
+.no-results { padding: 12px 8px; color: #979dac; font-size: 11px; }
+.song-detail { display: flex; flex-direction: column; padding: 14px; }
+.song-detail-heading { flex-shrink: 0; padding: 2px 2px 12px; }
+.song-detail-heading h2 { margin: 5px 0 0; color: #f0f0f5; font: 600 15px 'Segoe UI', sans-serif; line-height: 1.35; }
+.stanza-list { min-height: 0; flex: 1; overflow: auto; display: grid; align-content: start; gap: 9px; padding-right: 2px; }
+.stanza-card { border: 1px solid #303542; border-radius: 8px; padding: 10px; background: #191c26; cursor: pointer; }
+.stanza-card.selected { border-color: #7770ec; background: #7770ec12; }
+.stanza-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #8c91a1; font-size: 8px; font-weight: 700; letter-spacing: .12em; }
+.stanza-card-heading button { border: 1px solid #464b5a; border-radius: 5px; padding: 4px 7px; background: #222632; color: #d2d3de; font-size: 9px; cursor: pointer; }
+.stanza-card p { margin: 10px 0 0; color: #e2e4ec; font-size: 10px; line-height: 1.55; white-space: pre-wrap; }
+.project-selected { flex-shrink: 0; margin-top: 10px; border: 1px solid #7770ec; border-radius: 7px; padding: 10px; background: #7770ec; color: #fff; font-size: 11px; font-weight: 600; cursor: pointer; }
+.project-selected:disabled { opacity: .55; cursor: not-allowed; }
+.choose-song { margin: auto; padding: 20px; text-align: center; }
+.choose-song .empty-icon { margin-bottom: 12px; }
+.choose-song h2 { margin-bottom: 7px; font-size: 13px; }
+.choose-song p { margin: 0; color: #969baa; font-size: 10px; line-height: 1.6; }
+.empty-icon { width: 52px; height: 52px; display: grid; place-items: center; margin: auto auto 17px; border: 1px solid #38394b; border-radius: 16px; background: #7770ec16; color: #aba6ff; font-size: 23px; }
+.empty-library h2 { margin-bottom: 9px; font: 600 16px 'Segoe UI', sans-serif; }
+.empty-library p { color: #969baa; font-size: 12px; line-height: 1.7; }
+.live-panel { display: flex; flex-direction: column; padding: 31px 22px; border-left: 1px solid #282c39; background: #13161f91; }
+.panel-heading { display: flex; justify-content: space-between; align-items: center; }
+.panel-heading h2 { margin: 5px 0 0; font: 600 15px 'Segoe UI', sans-serif; }
+.background-button { border: 1px solid #393e4c; border-radius: 6px; padding: 7px 9px; background: #1b1e28; color: #c3c6d1; font-size: 10px; cursor: pointer; white-space: nowrap; }
+.screen-icon { color: #8b90a0; font-size: 18px; }
+.preview-frame { aspect-ratio: 16/9; display: grid; place-items: center; margin-top: 20px; border: 1px solid #2d3240; border-radius: 9px; padding: 16px; background: #050609; color: #7d8290; text-align: center; font-size: 9px; font-weight: 700; letter-spacing: .16em; }
+.preview-frame p { margin: 0; color: #f4f2ff; white-space: pre-wrap; font: 600 13px/1.5 'Segoe UI', sans-serif; }
+.preview-frame strong { align-self: end; color: #fff; font-size: 8px; letter-spacing: .05em; text-shadow: 0 1px 5px #000; }
+.display-status { min-height: 42px; display: flex; align-items: center; gap: 9px; color: #9da3b0; font-size: 11px; }
+.background-status { margin: -2px 0 10px 16px; color: #777d8b; font-size: 9px; }
+.warning-dot { width: 7px; height: 7px; background: #e6a958; box-shadow: 0 0 8px #e6a95866; }
+.standby-button { display: flex; align-items: center; justify-content: space-between; border-radius: 7px; padding: 11px 12px; font-size: 11px; }
+.standby-button { border: 1px solid #363b49; background: #1b1e28; }
+.keyboard-hint { margin: 8px 0 0; color: #777d8b; text-align: center; font-size: 9px; }
+.privacy-note { margin: auto 0 0; padding-top: 22px; color: #717787; text-align: center; font-size: 8px; font-weight: 700; letter-spacing: .1em; }
+.statusbar { min-height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 0 24px; border-top: 1px solid #282c39; color: #858b99; font-size: 10px; }
+.error-banner { margin-top: 24px; border: 1px solid #8d4d59; border-radius: 7px; padding: 12px; color: #ffb7c0; font-size: 12px; }
+.projection-screen { width: 100vw; height: 100vh; display: flex; flex-direction: column; overflow: hidden; padding: 5vh 8vw 7vh; background-color: #050609; background-repeat: no-repeat; color: #fff; text-align: center; }
+.projected-title { width: 100%; min-height: 11vh; display: grid; place-items: center; margin: 0; color: #fff; font: 700 clamp(22px, 2.6vw, 48px)/1.2 'Segoe UI', sans-serif; letter-spacing: .02em; text-shadow: 0 2px 18px #000; }
+.projection-screen p { width: 100%; max-width: 90vw; flex: 1; display: grid; place-items: center; margin: 0; white-space: pre-wrap; font: 600 clamp(30px, 4vw, 80px)/1.32 'Segoe UI', sans-serif; text-shadow: 0 2px 20px #000; }
+.projection-screen.bible-projection p { font-size: clamp(24px, 2.8vw, 54px); line-height: 1.22; }
+.standby-mark { margin: auto; color: #555b69; font-size: 12px; font-weight: 700; letter-spacing: .22em; }
+button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-offset: 2px; }
+

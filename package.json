@@ -1,0 +1,42 @@
+{
+  "name": "projecao-igreja",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Aplicativo local e offline de projeção para igreja",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -p tsconfig.electron.json && vite build",
+    "start": "electron .",
+    "package:win": "npm run build && electron-builder --win portable"
+  },
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "7.6.13",
+    "@types/node": "24.10.0",
+    "@types/react": "19.2.0",
+    "@types/react-dom": "19.2.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.1",
+    "typescript": "5.9.3",
+    "vite": "8.4.2"
+  },
+  "build": {
+    "appId": "br.com.igreja.projecao",
+    "productName": "Projeção Igreja",
+    "asar": true,
+    "npmRebuild": true,
+    "asarUnpack": ["node_modules/better-sqlite3/**"],
+    "files": ["dist/**", "dist-electron/**", "package.json"],
+    "extraResources": [
+      { "from": "data/projecao.sqlite", "to": "data/projecao.sqlite" },
+      { "from": "data/projection-background.png", "to": "data/projection-background.png" }
+    ],
+    "win": { "target": ["portable"] }
+  }
+}
