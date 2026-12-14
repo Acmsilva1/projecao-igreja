@@ -1,6 +1,6 @@
 {
   "name": "projecao-igreja",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "Aplicativo de projeção para igreja: funciona offline e sincroniza dados com o servidor quando há internet",
   "main": "dist-electron/main.js",

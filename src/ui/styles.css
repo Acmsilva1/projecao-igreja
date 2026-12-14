@@ -2,6 +2,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 1120px; min-height: 100vh; }
 button, input { font: inherit; }
+button:not(:disabled), select, a, [role="button"], .song-result, .stanza-card { cursor: pointer; }
 button { color: inherit; }
 .operator-app { min-height: 100vh; display: flex; flex-direction: column; background: radial-gradient(ellipse at 55% -20%, #20283a 0%, #10131b 52%); }
 .topbar { height: 70px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; border-bottom: 1px solid #282c39; background: #12151df2; }

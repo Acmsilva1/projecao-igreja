@@ -41,6 +41,10 @@ export function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
   const [retryingSync, setRetryingSync] = useState(false);
+  const [pendingBibleFocus, setPendingBibleFocus] = useState<"start" | "end" | null>(null);
+  const chapterFilterRef = useRef<HTMLSelectElement>(null);
+  const startVerseFilterRef = useRef<HTMLSelectElement>(null);
+  const endVerseFilterRef = useRef<HTMLSelectElement>(null);
   const selectedSongIdRef = useRef<string | null>(null);
   selectedSongIdRef.current = selectedSong?.id ?? null;
 
@@ -106,6 +110,16 @@ export function App() {
       .catch((reason: Error) => { if (!cancelled) setError(reason.message); });
     return () => { cancelled = true; };
   }, [projectionView, syncStatus?.lastSyncAt, libraryMode, selectedBookId, chapterNumber, dataRevision]);
+
+  useEffect(() => {
+    if (projectionView || libraryMode !== "bible" || !pendingBibleFocus) return;
+    if (pendingBibleFocus === "start" && (
+      bibleChapter?.book.id !== selectedBookId || bibleChapter.chapter !== chapterNumber
+    )) return;
+    const target = pendingBibleFocus === "start" ? startVerseFilterRef.current : endVerseFilterRef.current;
+    target?.focus();
+    setPendingBibleFocus(null);
+  }, [projectionView, libraryMode, pendingBibleFocus, bibleChapter, selectedBookId, chapterNumber]);
 
   const firstSyncIncomplete = !projectionView && !syncStatus?.lastSyncAt;
 
@@ -277,16 +291,16 @@ export function App() {
           </div>
           </> : <div className="bible-browser">
             <div className="bible-controls">
-              <label>Livro<select value={selectedBookId} onChange={(event) => { setSelectedBookId(event.target.value); setChapterNumber(1); }}>
+              <label>Livro<select value={selectedBookId} onChange={(event) => { setSelectedBookId(event.target.value); setChapterNumber(1); chapterFilterRef.current?.focus(); }}>
                 {(bootstrap?.books ?? []).map((book) => <option key={book.id} value={book.id}>{book.name}</option>)}
               </select></label>
-              <label>Capítulo<select value={chapterNumber} onChange={(event) => setChapterNumber(Number(event.target.value))}>
+              <label>Capítulo<select ref={chapterFilterRef} value={chapterNumber} onChange={(event) => { setPendingBibleFocus("start"); setChapterNumber(Number(event.target.value)); }}>
                 {Array.from({ length: bibleChapter?.chapterCount ?? 1 }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
               </select></label>
-              <label>De<select value={startVerse} onChange={(event) => { const value = Number(event.target.value); setStartVerse(value); setEndVerse(Math.max(value, Math.min(endVerse, value + 2))); }}>
+              <label>De<select ref={startVerseFilterRef} value={startVerse} onChange={(event) => { const value = Number(event.target.value); setPendingBibleFocus("end"); setStartVerse(value); setEndVerse(Math.max(value, Math.min(endVerse, value + 2))); }}>
                 {(bibleChapter?.verses ?? []).map((verse) => <option key={verse.verse} value={verse.verse}>{verse.verse}</option>)}
               </select></label>
-              <label>Até<select value={endVerse} onChange={(event) => setEndVerse(Number(event.target.value))}>
+              <label>Até<select ref={endVerseFilterRef} value={endVerse} onChange={(event) => setEndVerse(Number(event.target.value))}>
                 {(bibleChapter?.verses ?? []).filter((verse) => verse.verse >= startVerse && verse.verse - startVerse < 3).map((verse) => <option key={verse.verse} value={verse.verse}>{verse.verse}</option>)}
               </select></label>
             </div>
