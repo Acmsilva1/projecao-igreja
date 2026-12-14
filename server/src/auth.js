@@ -29,7 +29,14 @@ export function createAuth(config) {
   }
 
   function cookie(value, maxAgeSeconds, secure) {
-    return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secure ? "; Secure" : ""}`;
+    const expires = new Date(Date.now() + maxAgeSeconds * 1000).toUTCString();
+    return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}; Expires=${expires}${secure ? "; Secure" : ""}`;
+  }
+
+  function issueCookie(secure) {
+    const now = Date.now();
+    const payload = Buffer.from(JSON.stringify({ iat: now, exp: now + config.sessionTtlMs, nonce: crypto.randomBytes(12).toString("hex") })).toString("base64url");
+    return cookie(`${payload}.${sign(payload)}`, Math.floor(config.sessionTtlMs / 1000), secure);
   }
 
   function login(ip, password, secure) {
@@ -45,25 +52,36 @@ export function createAuth(config) {
       return { ok: false, status: 401, message: "Senha incorreta." };
     }
     attempts.delete(ip);
-    const payload = Buffer.from(JSON.stringify({ exp: now + config.sessionTtlMs, nonce: crypto.randomBytes(12).toString("hex") })).toString("base64url");
-    return { ok: true, cookie: cookie(`${payload}.${sign(payload)}`, Math.floor(config.sessionTtlMs / 1000), secure) };
+    return { ok: true, cookie: issueCookie(secure) };
   }
 
-  function isAuthenticated(req) {
+  function readSession(req) {
     const token = parseCookies(req.headers.cookie).get(COOKIE_NAME);
-    if (!token) return false;
+    if (!token) return null;
     const [payload, signature] = token.split(".");
-    if (!payload || !signature) return false;
+    if (!payload || !signature) return null;
     const given = Buffer.from(signature);
     const expected = Buffer.from(sign(payload));
-    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return false;
+    if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) return null;
     try {
       const data = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-      return typeof data.exp === "number" && data.exp > Date.now();
+      if (typeof data.exp !== "number" || data.exp <= Date.now()) return null;
+      return data;
     } catch {
-      return false;
+      return null;
     }
   }
 
-  return { login, isAuthenticated, clearCookie: (secure) => cookie("", 0, secure) };
+  function isAuthenticated(req) {
+    return readSession(req) !== null;
+  }
+
+  function renewedCookie(req, secure) {
+    const session = readSession(req);
+    if (!session) return null;
+    const issuedAt = typeof session.iat === "number" ? session.iat : session.exp - config.sessionTtlMs;
+    return Date.now() - issuedAt >= config.sessionRenewAfterMs ? issueCookie(secure) : null;
+  }
+
+  return { login, isAuthenticated, renewedCookie, clearCookie: (secure) => cookie("", 0, secure) };
 }

@@ -108,6 +108,11 @@ export function createApp({ config, db, snapshots }) {
     }
   }
 
+  function renewSession(req, res) {
+    const renewed = auth.renewedCookie(req, isSecure(req));
+    if (renewed) res.setHeader("Set-Cookie", renewed);
+  }
+
   async function sendSnapshot(req, res) {
     const snapshot = await snapshots.get();
     res.writeHead(200, {
@@ -244,10 +249,12 @@ export function createApp({ config, db, snapshots }) {
 
     if (path === "/admin" || path.startsWith("/admin/")) {
       if (!auth.isAuthenticated(req)) return redirect(res, "/login");
+      renewSession(req, res);
       return adminRoutes(req, res, url, method);
     }
     if (path === "/api/songs" || path.startsWith("/api/songs/")) {
       if (!auth.isAuthenticated(req)) throw new HttpError(401, "Não autenticado");
+      renewSession(req, res);
       return apiSongRoutes(req, res, url, method);
     }
     throw new HttpError(404, "Não encontrado");

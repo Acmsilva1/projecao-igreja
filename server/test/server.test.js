@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { createApp } from "../src/app.js";
+import { createAuth } from "../src/auth.js";
 import { loadConfig } from "../src/config.js";
 import { openDatabase } from "../src/db.js";
 import { createSnapshotService } from "../src/services/snapshot.js";
@@ -118,6 +119,42 @@ test("serve arquivos de atualização com proteção de caminho", async () => {
   assert.equal(partial.status, 206);
   assert.equal(await partial.text(), "version");
   assert.equal((await fetch(`${base}/updates/..%2Fprojecao.sqlite`)).status, 404);
+});
+
+test("login lembrado por 90 dias, logout limpa e sessão sobrevive a reinício", async () => {
+  const response = await login();
+  const setCookie = response.headers.get("set-cookie");
+  assert.match(setCookie, /Max-Age=7776000/);
+  assert.match(setCookie, /HttpOnly; SameSite=Strict/);
+  const expires = Date.parse(/Expires=([^;]+)/.exec(setCookie)[1]);
+  assert.ok(Math.abs(expires - (Date.now() + 90 * 24 * 3600 * 1000)) < 60_000);
+  const cookie = setCookie.split(";")[0];
+
+  const restarted = createAuth(loadConfig({ ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: "x".repeat(40) }));
+  assert.equal(restarted.isAuthenticated({ headers: { cookie } }), true, "nova instância com o mesmo segredo aceita o token");
+  const wrongSecret = createAuth(loadConfig({ ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: "z".repeat(40) }));
+  assert.equal(wrongSecret.isAuthenticated({ headers: { cookie } }), false);
+
+  const logout = await fetch(`${base}/logout`, { method: "POST", redirect: "manual", headers: { cookie, Origin: base } });
+  assert.equal(logout.status, 303);
+  assert.match(logout.headers.get("set-cookie"), /projecao_sessao=; .*Max-Age=0/);
+});
+
+test("renova o cookie depois de 1 dia de uso e expira após 90 dias", () => {
+  const auth = createAuth(loadConfig({ ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: "x".repeat(40) }));
+  const fresh = auth.login("10.0.0.9", PASSWORD, true).cookie.split(";")[0];
+  assert.equal(auth.renewedCookie({ headers: { cookie: fresh } }, true), null);
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 2 * 24 * 3600 * 1000;
+    const renewed = auth.renewedCookie({ headers: { cookie: fresh } }, true);
+    assert.match(renewed, /Max-Age=7776000/);
+    assert.match(renewed, /; Secure$/);
+    Date.now = () => realNow() + 91 * 24 * 3600 * 1000;
+    assert.equal(auth.isAuthenticated({ headers: { cookie: fresh } }), false);
+  } finally {
+    Date.now = realNow;
+  }
 });
 
 test("rate limit no login", async () => {

@@ -85,7 +85,7 @@ Sem `DATA_DIR`, o banco fica em `server/.data/` (ignorado pelo git) e é semeado
 | `SEED_DB_PATH` | não | `data/projecao.sqlite` | Semente usada só quando o volume está vazio. |
 | `TRUST_PROXY` | não | desligado | `1` atrás de reverse proxy: usa `X-Forwarded-For/Proto/Host`. |
 | `COOKIE_SECURE` | não | `auto` | `auto` marca `Secure` quando chega por HTTPS; `true`/`false` força. |
-| `SESSION_TTL_HOURS` | não | `12` | Validade da sessão. |
+| `SESSION_TTL_DAYS` | não | `90` | Validade do login lembrado (cookie persistente com token assinado, sem estado no servidor, então sobrevive a reinícios). Renova sozinho após 1 dia de uso. Trocar o `SESSION_SECRET` derruba todas as sessões. |
 | `LOGIN_MAX_ATTEMPTS` / `LOGIN_WINDOW_MINUTES` | não | `5` / `15` | Rate limit de login por IP. |
 | `HOST_PORT` | não | `3080` | Só no compose: porta publicada em `127.0.0.1`. |
 
