@@ -53,3 +53,9 @@
 - Evite explicações extensas para alterações simples.
 - Aponte riscos, inconsistências e alternativas melhores quando relevantes.
 - Não proponha funcionalidades adicionais sem necessidade.
+
+## 8. Arquitetura híbrida deste projeto
+- Desktop (Electron) projeta offline e só lê conteúdo; edição de louvores existe apenas no painel do servidor (`server/`).
+- Sincronização por snapshot completo versionado (`app_metadata.data_version`); troca do banco local só em standby. Detalhes, variáveis de ambiente, deploy e release no README.
+- Servidor sem dependências npm (Node 24, `node:sqlite`); mantenha assim salvo necessidade real.
+- Segredos só em `server/.env` (fora do git); use `server/.env.example` como referência.

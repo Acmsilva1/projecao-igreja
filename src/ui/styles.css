@@ -94,4 +94,6 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .projection-screen.bible-projection p { font-size: clamp(24px, 2.8vw, 54px); line-height: 1.22; }
 .standby-mark { margin: auto; color: #555b69; font-size: 12px; font-weight: 700; letter-spacing: .22em; }
 button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-offset: 2px; }
-
+.topbar-status { display: flex; align-items: center; gap: 26px; }
+.sync-status { display: flex; align-items: center; gap: 8px; color: #7e8493; font-size: 10px; }
+.sync-status strong { color: #a4a9b8; font-size: 10px; font-weight: 700; letter-spacing: .12em; }

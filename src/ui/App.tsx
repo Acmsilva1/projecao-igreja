@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 type Bootstrap = Awaited<ReturnType<typeof window.projectionApp.bootstrap>>;
 
@@ -8,6 +8,21 @@ function backgroundStyle(backgroundDataUrl: string | null) {
     backgroundSize: "cover",
     backgroundPosition: "center",
   } : undefined;
+}
+
+const SYNC_LABELS: Record<SyncStatusInfo["state"], string> = {
+  offline: "OFFLINE",
+  syncing: "SINCRONIZANDO",
+  updated: "ATUALIZADO",
+  pending: "ATUALIZAÇÃO NO STANDBY",
+};
+
+function formatSyncDate(iso: string | null) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 export function App() {
@@ -31,6 +46,10 @@ export function App() {
   const [startVerse, setStartVerse] = useState(1);
   const [endVerse, setEndVerse] = useState(1);
   const [error, setError] = useState("");
+  const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
+  const [dataRevision, setDataRevision] = useState(0);
+  const selectedSongIdRef = useRef<string | null>(null);
+  selectedSongIdRef.current = selectedSong?.id ?? null;
 
   useEffect(() => {
     let unsubscribe: () => void = () => {};
@@ -41,8 +60,23 @@ export function App() {
         .then(([data, screens]) => { setBootstrap(data); setDisplays(screens); setSelectedBookId(data.books[0]?.id ?? ""); })
         .catch((reason: Error) => setError(reason.message));
     }
-    return () => unsubscribe();
+    if (projectionView) return () => unsubscribe();
+    window.projectionApp.getSyncStatus().then(setSyncStatus).catch(() => undefined);
+    const unsubscribeSync = window.projectionApp.onSyncStatus(setSyncStatus);
+    const unsubscribeData = window.projectionApp.onDataChanged(() => setDataRevision((value) => value + 1));
+    return () => { unsubscribe(); unsubscribeSync(); unsubscribeData(); };
   }, [projectionView]);
+
+  useEffect(() => {
+    if (projectionView || dataRevision === 0) return;
+    window.projectionApp.bootstrap().then(setBootstrap).catch((reason: Error) => setError(reason.message));
+    const songId = selectedSongIdRef.current;
+    if (songId) {
+      window.projectionApp.getSong(songId)
+        .then((song) => setSelectedSong(song))
+        .catch(() => setSelectedSong(null));
+    }
+  }, [projectionView, dataRevision]);
 
   useEffect(() => {
     if (projectionView) return;
@@ -53,7 +87,7 @@ export function App() {
         .catch((reason: Error) => { if (!cancelled) setError(reason.message); });
     }, 120);
     return () => { cancelled = true; window.clearTimeout(timeout); };
-  }, [projectionView, query]);
+  }, [projectionView, query, dataRevision]);
 
   useEffect(() => {
     if (projectionView || libraryMode !== "bible" || !selectedBookId) return;
@@ -69,7 +103,7 @@ export function App() {
       })
       .catch((reason: Error) => { if (!cancelled) setError(reason.message); });
     return () => { cancelled = true; };
-  }, [projectionView, libraryMode, selectedBookId, chapterNumber]);
+  }, [projectionView, libraryMode, selectedBookId, chapterNumber, dataRevision]);
 
   useEffect(() => {
     function handleKeyboard(event: KeyboardEvent) {
@@ -138,7 +172,15 @@ export function App() {
     <main className="operator-app">
       <header className="topbar">
         <div className="brand"><span className="brand-symbol">✳</span><span>PROJEÇÃO<span className="brand-light"> IGREJA</span></span></div>
-        <div className="live-indicator"><span className="live-dot" />{state.text ? "CONTEÚDO AO VIVO" : "EM ESPERA"}</div>
+        <div className="topbar-status">
+          <div className="sync-status" title={syncStatus?.serverUrl ? `Servidor: ${syncStatus.serverUrl}` : undefined}>
+            <span className={syncStatus?.state === "updated" ? "connection-dot" : syncStatus?.state === "offline" || !syncStatus ? "warning-dot" : "live-dot"} />
+            <strong>{SYNC_LABELS[syncStatus?.state ?? "offline"]}</strong>
+            <span>{formatSyncDate(syncStatus?.lastSyncAt ?? null) ? `Dados sincronizados em ${formatSyncDate(syncStatus?.lastSyncAt ?? null)}` : "Usando os dados embutidos"}</span>
+            {syncStatus?.appUpdate === "ready" && <span>· Nova versão instala ao fechar</span>}
+          </div>
+          <div className="live-indicator"><span className="live-dot" />{state.text ? "CONTEÚDO AO VIVO" : "EM ESPERA"}</div>
+        </div>
       </header>
       <div className="workspace">
         <aside className="sidebar">

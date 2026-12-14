@@ -2,16 +2,21 @@
   "name": "projecao-igreja",
   "version": "0.1.1",
   "private": true,
-  "description": "Aplicativo local e offline de projeção para igreja",
+  "description": "Aplicativo de projeção para igreja: funciona offline e sincroniza dados com o servidor quando há internet",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "tsc -p tsconfig.electron.json && vite build",
     "start": "electron .",
-    "package:win": "npm run build && electron-builder --win portable"
+    "package:win": "npm run build && electron-builder --win",
+    "server": "npm --prefix server start",
+    "test": "npm run test:server && npm run test:sync",
+    "test:server": "npm --prefix server test",
+    "test:sync": "tsc -p tsconfig.electron.json && node --disable-warning=ExperimentalWarning --test tests/sync.test.mjs"
   },
   "dependencies": {
     "better-sqlite3": "13.2.0",
+    "electron-updater": "6.8.11",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -31,6 +36,9 @@
     "productName": "Projeção Igreja",
     "asar": true,
     "npmRebuild": false,
+    "directories": {
+      "output": "release"
+    },
     "asarUnpack": [
       "node_modules/better-sqlite3/**"
     ],
@@ -51,8 +59,24 @@
     ],
     "win": {
       "target": [
+        "nsis",
         "portable"
       ]
-    }
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "projecao-igreja-setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "projecao-igreja-portable-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": "https://projecao.invalid/updates/"
+      }
+    ]
   }
 }

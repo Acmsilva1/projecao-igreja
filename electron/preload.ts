@@ -37,6 +37,14 @@ type BibleChapter = {
   verses: Array<{ verse: number; text: string }>;
 };
 
+type SyncStatusInfo = {
+  state: "offline" | "syncing" | "updated" | "pending";
+  lastSyncAt: string | null;
+  dataVersion: number;
+  serverUrl: string;
+  appUpdate: "idle" | "downloading" | "ready";
+};
+
 const api = {
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   listDisplays: (): Promise<DisplayInfo[]> => ipcRenderer.invoke("app:displays"),
@@ -53,6 +61,17 @@ const api = {
     ipcRenderer.invoke("projection:navigate", direction),
   standby: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:standby"),
   chooseBackground: (): Promise<ProjectionState> => ipcRenderer.invoke("settings:chooseBackground"),
+  getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),
+  onSyncStatus: (callback: (status: SyncStatusInfo) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: SyncStatusInfo) => callback(status);
+    ipcRenderer.on("sync:status", listener);
+    return () => ipcRenderer.removeListener("sync:status", listener);
+  },
+  onDataChanged: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("sync:dataChanged", listener);
+    return () => ipcRenderer.removeListener("sync:dataChanged", listener);
+  },
   onProjectionState: (callback: (state: ProjectionState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: ProjectionState) => callback(state);
     ipcRenderer.on("projection:state", listener);

@@ -4,6 +4,9 @@ import path from "node:path";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
+import { resolveServerUrl, SYNC_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from "./config";
+import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./sync";
+import { startAutoUpdate, type AppUpdateState } from "./updater";
 
 type ProjectionState = {
   mode: "STANDBY" | "CONTENT";
@@ -26,6 +29,8 @@ type ProjectionState = {
 let operatorWindow: BrowserWindow | null = null;
 let projectionWindow: BrowserWindow | null = null;
 let database: Database.Database | null = null;
+let syncClient: SyncClient | null = null;
+let appUpdateState: AppUpdateState = "idle";
 let projectionState: ProjectionState = {
   mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
   songTitle: null, slidePosition: null, slideCount: null,
@@ -47,13 +52,22 @@ function readSongBackgroundDataUrl() {
   return readImageDataUrl(backgroundPath);
 }
 
+function userDatabasePath() {
+  return path.join(app.getPath("userData"), "projecao.sqlite");
+}
+
+function openDatabaseConnection() {
+  database = new Database(userDatabasePath());
+  database.pragma("foreign_keys = ON");
+  return database;
+}
+
 function openUserDatabase() {
   const userDataPath = app.getPath("userData");
   fs.mkdirSync(userDataPath, { recursive: true });
-  const userDbPath = path.join(userDataPath, "projecao.sqlite");
+  const userDbPath = userDatabasePath();
   if (!fs.existsSync(userDbPath)) fs.copyFileSync(seedDatabasePath(), userDbPath);
-  database = new Database(userDbPath);
-  database.pragma("foreign_keys = ON");
+  openDatabaseConnection();
   projectionState.backgroundDataUrl = readCustomBackgroundDataUrl();
   projectionState.backgroundSource = projectionState.backgroundDataUrl ? "custom" : null;
   return database;
@@ -180,6 +194,7 @@ function returnToStandby() {
     bibleEndVerse: null,
   };
   broadcastProjection();
+  syncClient?.applyPendingIfSafe();
 }
 
 function projectSongSlide(songId: string, slidePosition: number) {
@@ -280,6 +295,42 @@ function broadcastProjection() {
   if (operatorWindow && !operatorWindow.isDestroyed()) {
     operatorWindow.webContents.send("projection:state", projectionState);
   }
+}
+
+function sendToOperator(channel: string, payload?: unknown) {
+  if (operatorWindow && !operatorWindow.isDestroyed()) operatorWindow.webContents.send(channel, payload);
+}
+
+function currentSyncStatus(): SyncStatus & { appUpdate: AppUpdateState } {
+  const status = syncClient?.getStatus() ?? { state: "offline" as const, lastSyncAt: null, dataVersion: 0, serverUrl: "" };
+  return { ...status, appUpdate: appUpdateState };
+}
+
+function startSync() {
+  if (!database) return;
+  const userDataPath = app.getPath("userData");
+  const serverUrl = resolveServerUrl(userDataPath);
+  syncClient = new SyncClient({
+    serverUrl,
+    dbPath: userDatabasePath(),
+    stateFile: syncStateFile(userDataPath),
+    openDatabase: (file) => new Database(file),
+    canApply: () => projectionState.mode === "STANDBY",
+    closeDatabase: () => {
+      database?.close();
+      database = null;
+    },
+    reopenDatabase: () => {
+      openDatabaseConnection();
+    },
+    onStatus: () => sendToOperator("sync:status", currentSyncStatus()),
+    onDataReplaced: () => sendToOperator("sync:dataChanged"),
+  }, readDataVersion(database));
+  syncClient.start(SYNC_INTERVAL_MS);
+  startAutoUpdate(serverUrl, UPDATE_CHECK_INTERVAL_MS, (state) => {
+    appUpdateState = state;
+    sendToOperator("sync:status", currentSyncStatus());
+  });
 }
 
 async function loadWindow(window: BrowserWindow, route: string) {
@@ -455,6 +506,11 @@ function registerIpc() {
     }));
   });
 
+  ipcMain.handle("sync:getStatus", (event) => {
+    assertOperator(event);
+    return currentSyncStatus();
+  });
+
   ipcMain.handle("projection:getState", (event) => {
     assertOperatorOrProjection(event);
     return projectionState;
@@ -554,6 +610,7 @@ app.whenReady().then(async () => {
   registerIpc();
   createOperatorWindow();
   createProjectionWindow();
+  startSync();
 
   screen.on("display-added", () => {
     if (!projectionWindow) createProjectionWindow();
@@ -567,6 +624,7 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
+  syncClient?.stop();
   database?.close();
   database = null;
   if (process.platform !== "darwin") app.quit();

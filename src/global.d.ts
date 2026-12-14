@@ -35,6 +35,14 @@ type BibleChapter = {
   verses: Array<{ verse: number; text: string }>;
 };
 
+type SyncStatusInfo = {
+  state: "offline" | "syncing" | "updated" | "pending";
+  lastSyncAt: string | null;
+  dataVersion: number;
+  serverUrl: string;
+  appUpdate: "idle" | "downloading" | "ready";
+};
+
 interface Window {
   projectionApp: {
     bootstrap: () => Promise<{
@@ -54,6 +62,9 @@ interface Window {
     navigateLive: (direction: -1 | 1) => Promise<ProjectionState>;
     standby: () => Promise<ProjectionState>;
     chooseBackground: () => Promise<ProjectionState>;
+    getSyncStatus: () => Promise<SyncStatusInfo>;
+    onSyncStatus: (callback: (status: SyncStatusInfo) => void) => () => void;
+    onDataChanged: (callback: () => void) => () => void;
     onProjectionState: (callback: (state: ProjectionState) => void) => () => void;
   };
 }
