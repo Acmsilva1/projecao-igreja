@@ -1,0 +1,30 @@
+services:
+  projecao-server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: projecao-igreja-server:latest
+    container_name: projecao-server
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${HOST_PORT:-3080}:3000"
+    volumes:
+      - projecao-dados:/data
+      - projecao-updates:/updates
+    mem_limit: 128m
+    cpus: 0.5
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+volumes:
+  projecao-dados:
+  projecao-updates:

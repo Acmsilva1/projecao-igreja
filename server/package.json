@@ -1,0 +1,12 @@
+{
+  "name": "projecao-igreja-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Painel de cadastro e API de sincronização do Projeção Igreja",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/server.test.js"
+  }
+}

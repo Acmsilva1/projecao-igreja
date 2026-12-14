@@ -1,0 +1,72 @@
+import { STANZA_SEPARATOR } from "./repositories/songs.js";
+
+export function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
+}
+
+const styles = `
+:root{color-scheme:dark;font-family:"Segoe UI",system-ui,sans-serif;background:#10131b;color:#e9eaf1}
+body{margin:0}main{max-width:960px;margin:0 auto;padding:24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid #282c39;padding:14px 24px;background:#12151d}
+header strong{letter-spacing:.08em}a{color:#aaa5ff}h1{font-size:24px;margin:8px 0 16px}
+input,textarea{width:100%;box-sizing:border-box;border:1px solid #333846;border-radius:8px;background:#171a24;color:#e9eaf1;padding:10px;font:inherit}
+textarea{min-height:420px;font-family:Consolas,monospace;font-size:14px;line-height:1.5}
+label{display:grid;gap:6px;margin-bottom:14px;color:#9da3b0;font-size:13px}
+button,.button{display:inline-block;border:1px solid #7770ec;border-radius:8px;background:#7770ec;color:#fff;padding:9px 14px;font:inherit;cursor:pointer;text-decoration:none}
+button.secondary,.button.secondary{background:#1b1e28;border-color:#393e4c;color:#d2d3de}button.danger{background:#a33d4f;border-color:#a33d4f}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #262a36;text-align:left;font-size:14px}
+th{color:#858b9c;font-size:11px;letter-spacing:.1em}.num{width:60px;color:#aaa5ff;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grid{display:grid;grid-template-columns:140px 1fr;gap:12px}
+.notice{border:1px solid #2f7a5a;border-radius:8px;padding:10px;color:#9ee0c0;margin-bottom:14px}
+.error{border:1px solid #8d4d59;border-radius:8px;padding:10px;color:#ffb7c0;margin-bottom:14px}
+.muted{color:#858b9c;font-size:13px}.login{max-width:360px;margin:12vh auto}
+`;
+
+function layout(title, body, { authenticated = false, version = null } = {}) {
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(title)} · Projeção Igreja</title><style>${styles}</style></head><body>
+${authenticated ? `<header><strong>PROJEÇÃO IGREJA · PAINEL</strong><div class="row">${version !== null ? `<span class="muted">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
+<main>${body}</main></body></html>`;
+}
+
+export function loginPage({ error = "" } = {}) {
+  return layout("Entrar", `<section class="login"><h1>Painel de louvores</h1>
+${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
+<form method="post" action="/login"><label>Senha de administrador<input type="password" name="password" autocomplete="current-password" required autofocus></label>
+<button>Entrar</button></form></section>`);
+}
+
+export function songListPage({ songs, query, notice, version }) {
+  const rows = songs.map((song) => `<tr><td class="num">${String(song.number).padStart(2, "0")}</td>
+<td><a href="/admin/songs/${song.number}">${escapeHtml(song.title)}</a></td><td class="muted">${song.slide_count} estrofes</td></tr>`).join("");
+  return layout("Louvores", `<div class="row" style="justify-content:space-between"><h1>Louvores</h1><a class="button" href="/admin/songs/new">Novo louvor</a></div>
+${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
+<form method="get" action="/admin" class="row" style="margin-bottom:14px"><input name="q" value="${escapeHtml(query)}" placeholder="Buscar por número ou título" style="flex:1"><button class="secondary">Buscar</button></form>
+<p class="muted">${songs.length} louvores</p>
+<table><thead><tr><th>Nº</th><th>TÍTULO</th><th></th></tr></thead><tbody>${rows}</tbody></table>`, { authenticated: true, version });
+}
+
+export function songFormPage({ mode, originalNumber = null, values, errors = [], version }) {
+  const action = mode === "create" ? "/admin/songs" : `/admin/songs/${originalNumber}`;
+  return layout(mode === "create" ? "Novo louvor" : "Editar louvor", `<p><a href="/admin">← Voltar à lista</a></p>
+<h1>${mode === "create" ? "Novo louvor" : `Editar louvor ${String(originalNumber).padStart(2, "0")}`}</h1>
+${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</div>` : ""}
+<form method="post" action="${action}">
+<div class="grid"><label>Número<input name="number" inputmode="numeric" value="${escapeHtml(values.number)}" required></label>
+<label>Título<input name="title" value="${escapeHtml(values.title)}" maxlength="200" required></label></div>
+<label>Estrofes, na ordem de projeção. Separe uma estrofe da outra com uma linha contendo apenas <code>${STANZA_SEPARATOR}</code>.
+<textarea name="stanzas" required>${escapeHtml(values.stanzas)}</textarea></label>
+<div class="row"><button>Salvar</button>${mode === "edit" ? `<a class="button secondary" href="/admin/songs/${originalNumber}/delete">Excluir</a>` : ""}</div>
+</form>`, { authenticated: true, version });
+}
+
+export function deleteConfirmPage({ song, version }) {
+  return layout("Excluir louvor", `<p><a href="/admin/songs/${song.number}">← Voltar</a></p>
+<h1>Excluir o louvor ${String(song.number).padStart(2, "0")}?</h1>
+<p>${escapeHtml(song.title)} · ${song.stanzas.length} estrofes. Ele some de todas as máquinas na próxima sincronização.</p>
+<form method="post" action="/admin/songs/${song.number}/delete" class="row"><button class="danger">Excluir definitivamente</button><a class="button secondary" href="/admin/songs/${song.number}">Cancelar</a></form>`, { authenticated: true, version });
+}
+
+export function stanzasToText(stanzas) {
+  return stanzas.join(`\n${STANZA_SEPARATOR}\n`);
+}
