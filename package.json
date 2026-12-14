@@ -1,6 +1,6 @@
 {
   "name": "projecao-igreja",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Aplicativo de projeção para igreja: funciona offline e sincroniza dados com o servidor quando há internet",
   "main": "dist-electron/main.js",
@@ -55,18 +55,29 @@
       {
         "from": "data/projection-background.png",
         "to": "data/projection-background.png"
+      },
+      {
+        "from": "build/icon.png",
+        "to": "app-icon.png"
       }
     ],
     "win": {
+      "icon": "build/icon.ico",
       "target": [
         "nsis",
         "portable"
       ]
     },
     "nsis": {
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
       "deleteAppDataOnUninstall": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeader": "build/installerHeader.bmp",
+      "installerSidebar": "build/installerSidebar.bmp",
       "artifactName": "projecao-igreja-setup-${version}.${ext}"
     },
     "portable": {

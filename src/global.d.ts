@@ -40,6 +40,8 @@ type SyncStatusInfo = {
   lastSyncAt: string | null;
   dataVersion: number;
   serverUrl: string;
+  phase: "connecting" | "downloading" | "validating" | "applying" | null;
+  progressPercent: number | null;
   appUpdate: "idle" | "downloading" | "ready";
 };
 
@@ -63,6 +65,7 @@ interface Window {
     standby: () => Promise<ProjectionState>;
     chooseBackground: () => Promise<ProjectionState>;
     getSyncStatus: () => Promise<SyncStatusInfo>;
+    retrySync: () => Promise<SyncStatusInfo>;
     onSyncStatus: (callback: (status: SyncStatusInfo) => void) => () => void;
     onDataChanged: (callback: () => void) => () => void;
     onProjectionState: (callback: (state: ProjectionState) => void) => () => void;

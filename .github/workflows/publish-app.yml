@@ -1,0 +1,66 @@
+name: Build and publish Windows app
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - id: meta
+        shell: pwsh
+        run: "echo version=$(node -p \"require('./package.json').version\") >> $env:GITHUB_OUTPUT"
+      - run: npm run package:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: |
+            release/projecao-igreja-setup-${{ steps.meta.outputs.version }}.exe
+            release/projecao-igreja-setup-${{ steps.meta.outputs.version }}.exe.blockmap
+            release/latest.yml
+          if-no-files-found: error
+
+  deploy:
+    needs: package
+    runs-on: ubuntu-latest
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+    steps:
+      - name: Skip until VPS credentials are configured
+        if: ${{ env.VPS_HOST == '' || env.VPS_USER == '' || env.VPS_SSH_KEY == '' }}
+        run: echo 'Configure VPS_HOST, VPS_USER and VPS_SSH_KEY repository secrets to enable publication.'
+      - uses: actions/download-artifact@v4
+        if: ${{ env.VPS_HOST != '' && env.VPS_USER != '' && env.VPS_SSH_KEY != '' }}
+        with:
+          name: windows-release
+          path: release
+      - name: Configure SSH
+        if: ${{ env.VPS_HOST != '' && env.VPS_USER != '' && env.VPS_SSH_KEY != '' }}
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+      - name: Upload release and publish to update server
+        if: ${{ env.VPS_HOST != '' && env.VPS_USER != '' && env.VPS_SSH_KEY != '' }}
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          scp release/projecao-igreja-setup-"$VERSION".exe release/projecao-igreja-setup-"$VERSION".exe.blockmap release/latest.yml "$VPS_USER@$VPS_HOST:/tmp/"
+          ssh "$VPS_USER@$VPS_HOST" "docker cp /tmp/projecao-igreja-setup-$VERSION.exe projecao-server:/updates/ && docker cp /tmp/projecao-igreja-setup-$VERSION.exe.blockmap projecao-server:/updates/ && docker cp /tmp/latest.yml projecao-server:/updates/"

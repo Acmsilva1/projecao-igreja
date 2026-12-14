@@ -45,6 +45,12 @@ function seedDatabasePath() {
     : path.join(app.getAppPath(), "data", "projecao.sqlite");
 }
 
+function applicationIconPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, "app-icon.png")
+    : path.join(app.getAppPath(), "build", "icon.png");
+}
+
 function readSongBackgroundDataUrl() {
   const backgroundPath = app.isPackaged
     ? path.join(process.resourcesPath, "data", "projection-background.png")
@@ -66,7 +72,10 @@ function openUserDatabase() {
   const userDataPath = app.getPath("userData");
   fs.mkdirSync(userDataPath, { recursive: true });
   const userDbPath = userDatabasePath();
-  if (!fs.existsSync(userDbPath)) fs.copyFileSync(seedDatabasePath(), userDbPath);
+  if (!fs.existsSync(userDbPath)) {
+    fs.rmSync(syncStateFile(userDataPath), { force: true });
+    fs.copyFileSync(seedDatabasePath(), userDbPath);
+  }
   openDatabaseConnection();
   projectionState.backgroundDataUrl = readCustomBackgroundDataUrl();
   projectionState.backgroundSource = projectionState.backgroundDataUrl ? "custom" : null;
@@ -302,7 +311,7 @@ function sendToOperator(channel: string, payload?: unknown) {
 }
 
 function currentSyncStatus(): SyncStatus & { appUpdate: AppUpdateState } {
-  const status = syncClient?.getStatus() ?? { state: "offline" as const, lastSyncAt: null, dataVersion: 0, serverUrl: "" };
+  const status = syncClient?.getStatus() ?? { state: "offline" as const, lastSyncAt: null, dataVersion: 0, serverUrl: "", phase: null, progressPercent: null };
   return { ...status, appUpdate: appUpdateState };
 }
 
@@ -355,6 +364,7 @@ function createOperatorWindow() {
     minWidth: 1120,
     minHeight: 640,
     title: "Projeção Igreja",
+    icon: applicationIconPath(),
     backgroundColor: "#10131b",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -391,6 +401,7 @@ function createProjectionWindow() {
     fullscreen: true,
     show: false,
     skipTaskbar: true,
+    icon: applicationIconPath(),
     backgroundColor: "#000000",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -508,6 +519,12 @@ function registerIpc() {
 
   ipcMain.handle("sync:getStatus", (event) => {
     assertOperator(event);
+    return currentSyncStatus();
+  });
+
+  ipcMain.handle("sync:retry", async (event) => {
+    assertOperator(event);
+    await syncClient?.syncNow();
     return currentSyncStatus();
   });
 

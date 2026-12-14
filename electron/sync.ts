@@ -14,6 +14,8 @@ export type SyncStatus = {
   lastSyncAt: string | null;
   dataVersion: number;
   serverUrl: string;
+  phase: "connecting" | "downloading" | "validating" | "applying" | null;
+  progressPercent: number | null;
 };
 
 type DatabaseFactory = (file: string) => Database.Database;
@@ -65,13 +67,14 @@ export class SyncClient {
   private running: Promise<void> | null = null;
   private pending: { path: string; version: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private intervalMs = 10 * 60 * 1000;
   private readonly fetchImpl: typeof fetch;
   private readonly tmpPath: string;
 
   constructor(private readonly options: SyncClientOptions, localVersion: number) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.tmpPath = `${options.dbPath}.download.tmp`;
-    this.status = { state: "offline", lastSyncAt: this.readLastSync(), dataVersion: localVersion, serverUrl: options.serverUrl };
+    this.status = { state: "offline", lastSyncAt: this.readLastSync(), dataVersion: localVersion, serverUrl: options.serverUrl, phase: null, progressPercent: null };
     fs.rmSync(this.tmpPath, { force: true });
   }
 
@@ -80,13 +83,13 @@ export class SyncClient {
   }
 
   start(intervalMs: number) {
+    this.intervalMs = intervalMs;
     void this.syncNow();
-    this.timer = setInterval(() => void this.syncNow(), intervalMs);
-    this.timer.unref?.();
+    this.scheduleNext();
   }
 
   stop() {
-    if (this.timer) clearInterval(this.timer);
+    if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
 
@@ -100,6 +103,7 @@ export class SyncClient {
   applyPendingIfSafe() {
     if (!this.pending || !this.options.canApply()) return false;
     const pending = this.pending;
+    this.setStatus({ state: "syncing", phase: "applying", progressPercent: 95 });
     const localSettings = this.readLocalSettings();
     try {
       const next = this.options.openDatabase(pending.path);
@@ -137,10 +141,16 @@ export class SyncClient {
       if (!this.applyPendingIfSafe()) this.setStatus({ state: "pending" });
       if (this.pending) return;
     }
-    this.setStatus({ state: "syncing" });
+    this.setStatus({ state: "syncing", phase: "connecting", progressPercent: null });
     try {
       const remote = await this.fetchVersion();
       if (remote <= this.status.dataVersion) {
+        if (!this.status.lastSyncAt && this.status.dataVersion > 0) {
+          const local = this.options.openDatabase(this.options.dbPath);
+          try { validateSnapshot(local, this.status.dataVersion); } finally { local.close(); }
+        } else if (!this.status.lastSyncAt) {
+          throw new Error("A biblioteca ainda não está disponível no servidor");
+        }
         this.markUpdated(this.status.dataVersion);
         return;
       }
@@ -150,7 +160,7 @@ export class SyncClient {
     } catch (error) {
       fs.rmSync(this.tmpPath, { force: true });
       console.warn("Sincronização indisponível, usando a última cópia local:", errorMessage(error));
-      this.setStatus({ state: "offline" });
+      this.setStatus({ state: "offline", phase: null, progressPercent: null });
     }
   }
 
@@ -168,6 +178,7 @@ export class SyncClient {
   }
 
   private async downloadSnapshot(announcedVersion: number) {
+    this.setStatus({ state: "syncing", phase: "downloading", progressPercent: 0 });
     const response = await this.fetchImpl(`${this.options.serverUrl}/api/sync/snapshot`, {
       signal: AbortSignal.timeout(this.options.downloadTimeoutMs ?? 5 * 60 * 1000),
     });
@@ -180,6 +191,23 @@ export class SyncClient {
     const maxBytes = this.options.maxDownloadBytes ?? 300 * 1024 * 1024;
     const hash = createHash("sha256");
     let written = 0;
+    const contentLength = Number(response.headers.get("content-length")) || 0;
+    let downloaded = 0;
+    let lastProgressAt = 0;
+    const transferMeter = new Transform({
+      transform: (chunk: Buffer, _encoding, callback) => {
+        downloaded += chunk.length;
+        if (contentLength > 0) {
+          const percent = Math.min(85, Math.floor(downloaded / contentLength * 85));
+          const now = Date.now();
+          if (now - lastProgressAt > 150 || percent >= 85) {
+            lastProgressAt = now;
+            this.setStatus({ state: "syncing", phase: "downloading", progressPercent: percent });
+          }
+        }
+        callback(null, chunk);
+      },
+    });
     const meter = new Transform({
       transform(chunk: Buffer, _encoding, callback) {
         written += chunk.length;
@@ -191,12 +219,14 @@ export class SyncClient {
     fs.rmSync(this.tmpPath, { force: true });
     await pipeline(
       Readable.fromWeb(response.body as unknown as WebReadableStream<Uint8Array>),
+      transferMeter,
       zlib.createGunzip(),
       meter,
       fs.createWriteStream(this.tmpPath),
     );
     if (hash.digest("hex") !== expectedHash) throw new Error("Hash do snapshot não confere");
 
+    this.setStatus({ state: "syncing", phase: "validating", progressPercent: 90 });
     const candidate = this.options.openDatabase(this.tmpPath);
     try {
       validateSnapshot(candidate, version);
@@ -229,7 +259,8 @@ export class SyncClient {
     } catch (error) {
       console.warn("Não foi possível gravar o estado da sincronização:", errorMessage(error));
     }
-    this.setStatus({ state: "updated", lastSyncAt, dataVersion: version });
+    this.setStatus({ state: "updated", lastSyncAt, dataVersion: version, phase: null, progressPercent: 100 });
+    this.scheduleNext();
   }
 
   private readLastSync() {
@@ -244,6 +275,15 @@ export class SyncClient {
   private setStatus(patch: Partial<SyncStatus>) {
     this.status = { ...this.status, ...patch };
     this.options.onStatus?.(this.getStatus());
+  }
+
+  private scheduleNext() {
+    if (this.timer) clearTimeout(this.timer);
+    const delay = this.status.lastSyncAt ? this.intervalMs : Math.min(this.intervalMs, 15_000);
+    this.timer = setTimeout(() => {
+      void this.syncNow().finally(() => this.scheduleNext());
+    }, delay);
+    this.timer.unref?.();
   }
 }
 

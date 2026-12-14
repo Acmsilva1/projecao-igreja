@@ -10,20 +10,12 @@ function backgroundStyle(backgroundDataUrl: string | null) {
   } : undefined;
 }
 
-const SYNC_LABELS: Record<SyncStatusInfo["state"], string> = {
-  offline: "OFFLINE",
-  syncing: "SINCRONIZANDO",
-  updated: "ATUALIZADO",
-  pending: "ATUALIZAÇÃO NO STANDBY",
+const SYNC_PHASES: Record<NonNullable<SyncStatusInfo["phase"]>, string> = {
+  connecting: "Conectando à biblioteca da igreja…",
+  downloading: "Baixando louvores e Bíblia…",
+  validating: "Conferindo os dados baixados…",
+  applying: "Preparando os dados neste dispositivo…",
 };
-
-function formatSyncDate(iso: string | null) {
-  if (!iso) return null;
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
 
 export function App() {
   const projectionView = new URLSearchParams(window.location.search).get("view") === "projection";
@@ -48,6 +40,7 @@ export function App() {
   const [error, setError] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
+  const [retryingSync, setRetryingSync] = useState(false);
   const selectedSongIdRef = useRef<string | null>(null);
   selectedSongIdRef.current = selectedSong?.id ?? null;
 
@@ -55,11 +48,6 @@ export function App() {
     let unsubscribe: () => void = () => {};
     window.projectionApp.getProjectionState().then(setState).catch((reason: Error) => setError(reason.message));
     unsubscribe = window.projectionApp.onProjectionState(setState);
-    if (!projectionView) {
-      Promise.all([window.projectionApp.bootstrap(), window.projectionApp.listDisplays()])
-        .then(([data, screens]) => { setBootstrap(data); setDisplays(screens); setSelectedBookId(data.books[0]?.id ?? ""); })
-        .catch((reason: Error) => setError(reason.message));
-    }
     if (projectionView) return () => unsubscribe();
     window.projectionApp.getSyncStatus().then(setSyncStatus).catch(() => undefined);
     const unsubscribeSync = window.projectionApp.onSyncStatus(setSyncStatus);
@@ -68,7 +56,21 @@ export function App() {
   }, [projectionView]);
 
   useEffect(() => {
-    if (projectionView || dataRevision === 0) return;
+    if (projectionView || !syncStatus?.lastSyncAt) return;
+    let cancelled = false;
+    Promise.all([window.projectionApp.bootstrap(), window.projectionApp.listDisplays()])
+      .then(([data, screens]) => {
+        if (cancelled) return;
+        setBootstrap(data);
+        setDisplays(screens);
+        setSelectedBookId(data.books[0]?.id ?? "");
+      })
+      .catch((reason: Error) => { if (!cancelled) setError(reason.message); });
+    return () => { cancelled = true; };
+  }, [projectionView, syncStatus?.lastSyncAt]);
+
+  useEffect(() => {
+    if (projectionView || !syncStatus?.lastSyncAt || dataRevision === 0) return;
     window.projectionApp.bootstrap().then(setBootstrap).catch((reason: Error) => setError(reason.message));
     const songId = selectedSongIdRef.current;
     if (songId) {
@@ -76,10 +78,10 @@ export function App() {
         .then((song) => setSelectedSong(song))
         .catch(() => setSelectedSong(null));
     }
-  }, [projectionView, dataRevision]);
+  }, [projectionView, syncStatus?.lastSyncAt, dataRevision]);
 
   useEffect(() => {
-    if (projectionView) return;
+    if (projectionView || !syncStatus?.lastSyncAt) return;
     let cancelled = false;
     const timeout = window.setTimeout(() => {
       window.projectionApp.searchSongs(query)
@@ -87,10 +89,10 @@ export function App() {
         .catch((reason: Error) => { if (!cancelled) setError(reason.message); });
     }, 120);
     return () => { cancelled = true; window.clearTimeout(timeout); };
-  }, [projectionView, query, dataRevision]);
+  }, [projectionView, syncStatus?.lastSyncAt, query, dataRevision]);
 
   useEffect(() => {
-    if (projectionView || libraryMode !== "bible" || !selectedBookId) return;
+    if (projectionView || !syncStatus?.lastSyncAt || libraryMode !== "bible" || !selectedBookId) return;
     let cancelled = false;
     window.projectionApp.getBibleChapter(selectedBookId, chapterNumber)
       .then((data) => {
@@ -103,7 +105,15 @@ export function App() {
       })
       .catch((reason: Error) => { if (!cancelled) setError(reason.message); });
     return () => { cancelled = true; };
-  }, [projectionView, libraryMode, selectedBookId, chapterNumber, dataRevision]);
+  }, [projectionView, syncStatus?.lastSyncAt, libraryMode, selectedBookId, chapterNumber, dataRevision]);
+
+  const firstSyncIncomplete = !projectionView && !syncStatus?.lastSyncAt;
+
+  async function retryInitialSync() {
+    setRetryingSync(true);
+    try { setSyncStatus(await window.projectionApp.retrySync()); }
+    finally { setRetryingSync(false); }
+  }
 
   useEffect(() => {
     function handleKeyboard(event: KeyboardEvent) {
@@ -168,17 +178,34 @@ export function App() {
     );
   }
 
+  if (firstSyncIncomplete) {
+    const percent = syncStatus?.progressPercent;
+    const offline = syncStatus?.state === "offline";
+    return <main className="first-sync-screen">
+      <section className="first-sync-card" aria-live="polite">
+        <div className="first-sync-symbol">✳</div>
+        <p className="eyebrow">PROJEÇÃO IGREJA</p>
+        <h1>Preparando este dispositivo</h1>
+        <p className="first-sync-copy">Na primeira abertura, baixamos e conferimos a biblioteca completa. O app ficará pronto assim que os dados estiverem disponíveis.</p>
+        <div className="first-sync-stage">
+          <span className={offline ? "first-sync-indicator offline" : "first-sync-indicator"} />
+          <span>{offline ? "Sem conexão com a biblioteca" : SYNC_PHASES[syncStatus?.phase ?? "connecting"]}</span>
+          {percent !== null && percent !== undefined && <strong>{percent}%</strong>}
+        </div>
+        <div className="first-sync-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}>
+          <span className={percent === null || percent === undefined ? "indeterminate" : ""} style={percent == null ? undefined : { width: `${percent}%` }} />
+        </div>
+        {offline && <><p className="first-sync-help">Conecte-se à internet para concluir a configuração inicial.</p><button className="first-sync-retry" disabled={retryingSync} onClick={() => void retryInitialSync()}>{retryingSync ? "Tentando novamente…" : "Tentar novamente"}</button></>}
+      </section>
+    </main>;
+  }
+
   return (
     <main className="operator-app">
       <header className="topbar">
         <div className="brand"><span className="brand-symbol">✳</span><span>PROJEÇÃO<span className="brand-light"> IGREJA</span></span></div>
         <div className="topbar-status">
-          <div className="sync-status" title={syncStatus?.serverUrl ? `Servidor: ${syncStatus.serverUrl}` : undefined}>
-            <span className={syncStatus?.state === "updated" ? "connection-dot" : syncStatus?.state === "offline" || !syncStatus ? "warning-dot" : "live-dot"} />
-            <strong>{SYNC_LABELS[syncStatus?.state ?? "offline"]}</strong>
-            <span>{formatSyncDate(syncStatus?.lastSyncAt ?? null) ? `Dados sincronizados em ${formatSyncDate(syncStatus?.lastSyncAt ?? null)}` : "Usando os dados embutidos"}</span>
-            {syncStatus?.appUpdate === "ready" && <span>· Nova versão instala ao fechar</span>}
-          </div>
+          {syncStatus?.appUpdate === "ready" && <div className="sync-status">Nova versão instala ao fechar</div>}
           <div className="live-indicator"><span className="live-dot" />{state.text ? "CONTEÚDO AO VIVO" : "EM ESPERA"}</div>
         </div>
       </header>

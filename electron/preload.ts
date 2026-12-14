@@ -42,6 +42,8 @@ type SyncStatusInfo = {
   lastSyncAt: string | null;
   dataVersion: number;
   serverUrl: string;
+  phase: "connecting" | "downloading" | "validating" | "applying" | null;
+  progressPercent: number | null;
   appUpdate: "idle" | "downloading" | "ready";
 };
 
@@ -62,6 +64,7 @@ const api = {
   standby: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:standby"),
   chooseBackground: (): Promise<ProjectionState> => ipcRenderer.invoke("settings:chooseBackground"),
   getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),
+  retrySync: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:retry"),
   onSyncStatus: (callback: (status: SyncStatusInfo) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, status: SyncStatusInfo) => callback(status);
     ipcRenderer.on("sync:status", listener);
