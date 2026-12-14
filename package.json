@@ -75,7 +75,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://projecao.invalid/updates/"
+        "url": "https://projecao-igreja.duckdns.org/updates/"
       }
     ]
   }

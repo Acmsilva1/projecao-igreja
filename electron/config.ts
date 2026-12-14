@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export const DEFAULT_SERVER_URL = "https://projecao.invalid";
+export const DEFAULT_SERVER_URL = "https://projecao-igreja.duckdns.org";
 export const SYNC_INTERVAL_MS = 10 * 60 * 1000;
 export const UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 

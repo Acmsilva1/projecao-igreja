@@ -33,7 +33,7 @@ App Electron ──electron-updater──> /updates/latest.yml + instalador NSIS
 
 ### URL do servidor
 
-- Padrão embutido: `DEFAULT_SERVER_URL` em [electron/config.ts](electron/config.ts) e `build.publish[0].url` no `package.json` (`<servidor>/updates/`). **Troque os dois** pelo domínio real antes de gerar a release. Hoje estão com o marcador `https://projecao.invalid`.
+- Padrão embutido: `DEFAULT_SERVER_URL` em [electron/config.ts](electron/config.ts) e `build.publish[0].url` no `package.json` (`<servidor>/updates/`). Os dois apontam para `https://projecao-igreja.duckdns.org`; se o domínio mudar, troque nos dois antes de gerar a release.
 - Sobrescrever numa máquina sem gerar outro build: variável de ambiente `PROJECAO_SERVER_URL`, ou o arquivo `%APPDATA%\Projeção Igreja\config.json` com `{ "serverUrl": "https://seu-dominio" }`.
 
 ## Desenvolvimento do desktop
