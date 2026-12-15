@@ -4,6 +4,10 @@ export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
+function isGroupSong(title) {
+  return /^GL\s*-\s*/i.test(title);
+}
+
 const styles = `
 :root{color-scheme:dark;font-family:"Segoe UI",system-ui,sans-serif;background:#10131b;color:#e9eaf1}
 body{margin:0}main{max-width:960px;margin:0 auto;padding:24px}
@@ -37,7 +41,7 @@ ${error ? `<p class="error">${escapeHtml(error)}</p>` : ""}
 }
 
 export function songListPage({ songs, query, notice, version }) {
-  const rows = songs.map((song) => `<tr><td class="num">${String(song.number).padStart(2, "0")}</td>
+  const rows = songs.map((song) => `<tr><td class="num">${isGroupSong(song.title) ? "GL" : String(song.number).padStart(2, "0")}</td>
 <td><a href="/admin/songs/${song.number}">${escapeHtml(song.title)}</a></td><td class="muted">${song.slide_count} estrofes</td></tr>`).join("");
   return layout("Louvores", `<div class="row" style="justify-content:space-between"><h1>Louvores</h1><a class="button" href="/admin/songs/new">Novo louvor</a></div>
 ${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
@@ -48,11 +52,15 @@ ${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
 
 export function songFormPage({ mode, originalNumber = null, values, errors = [], version }) {
   const action = mode === "create" ? "/admin/songs" : `/admin/songs/${originalNumber}`;
+  const groupSong = isGroupSong(values.title);
+  const numberControl = groupSong && mode === "edit"
+    ? `<input type="hidden" name="number" value=""><span class="muted">Avulso GL · sem número</span>`
+    : `<input name="number" inputmode="numeric" value="${escapeHtml(values.number)}" placeholder="Vazio para GL - ...">`;
   return layout(mode === "create" ? "Novo louvor" : "Editar louvor", `<p><a href="/admin">← Voltar à lista</a></p>
-<h1>${mode === "create" ? "Novo louvor" : `Editar louvor ${String(originalNumber).padStart(2, "0")}`}</h1>
+<h1>${mode === "create" ? "Novo louvor" : `Editar louvor ${groupSong ? "GL" : String(originalNumber).padStart(2, "0")}`}</h1>
 ${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</div>` : ""}
 <form method="post" action="${action}">
-<div class="grid"><label>Número<input name="number" inputmode="numeric" value="${escapeHtml(values.number)}" required></label>
+<div class="grid"><label>Número ${groupSong ? "(não exibido para GL)" : "(deixe vazio para GL - ...)"}${numberControl}</label>
 <label>Título<input name="title" value="${escapeHtml(values.title)}" maxlength="200" required></label></div>
 <label>Estrofes, na ordem de projeção. Separe uma estrofe da outra com uma linha contendo apenas <code>${STANZA_SEPARATOR}</code>.
 <textarea name="stanzas" required>${escapeHtml(values.stanzas)}</textarea></label>

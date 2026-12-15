@@ -6,9 +6,10 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { resolveServerUrl, SYNC_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from "./config";
 import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./sync";
-import { startAutoUpdate, type AppUpdateState } from "./updater";
+import { downloadAppUpdate, startAutoUpdate, type AppUpdateState } from "./updater";
 
 type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
+type ProjectionFont = "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
 
 type ProjectionState = {
   mode: "STANDBY" | "CONTENT";
@@ -28,20 +29,24 @@ type ProjectionState = {
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
   slideBackgroundSource: SlideBackgroundSource;
+  projectionFont: ProjectionFont;
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
 
 let operatorWindow: BrowserWindow | null = null;
 let projectionWindow: BrowserWindow | null = null;
+let closeConfirmationOpen = false;
+let allowOperatorClose = false;
 let database: Database.Database | null = null;
 let syncClient: SyncClient | null = null;
 let appUpdateState: AppUpdateState = "idle";
+let appUpdateProgress: number | null = null;
 let projectionState: ProjectionState = {
   mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
   songTitle: null, slidePosition: null, slideCount: null,
   bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
-  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church",
+  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionFont: "Segoe UI",
   songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
 };
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -145,6 +150,21 @@ function readSlideBackgroundSource(): SlideBackgroundSource {
     }
   }
   return readCustomBackgroundDataUrl() ? "custom" : "church";
+}
+
+function readProjectionFont(): ProjectionFont {
+  if (!database) return "Segoe UI";
+  const setting = database.prepare(
+    "SELECT value_json FROM settings WHERE key='projection_font'",
+  ).get() as { value_json: string } | undefined;
+  if (!setting) return "Segoe UI";
+  try {
+    const font = JSON.parse(setting.value_json) as unknown;
+    if (font === "Segoe UI" || font === "Arial" || font === "Verdana" || font === "Trebuchet MS" || font === "Georgia") return font;
+  } catch {
+    return "Segoe UI";
+  }
+  return "Segoe UI";
 }
 
 function resolveSlideBackground(source: SlideBackgroundSource) {
@@ -260,7 +280,7 @@ function projectSongSlide(songId: string, slidePosition: number) {
     contentType: "song",
     text: slide.text,
     songId: slide.song_id,
-    songNumber: slide.number,
+    songNumber: /^GL\s*-\s*/i.test(slide.title) ? null : slide.number,
     songTitle: slide.title,
     slidePosition: slide.position,
     slideCount: slide.slide_count,
@@ -364,9 +384,9 @@ function sendToOperator(channel: string, payload?: unknown) {
   if (operatorWindow && !operatorWindow.isDestroyed()) operatorWindow.webContents.send(channel, payload);
 }
 
-function currentSyncStatus(): SyncStatus & { appUpdate: AppUpdateState } {
-  const status = syncClient?.getStatus() ?? { state: "offline" as const, lastSyncAt: null, dataVersion: 0, serverUrl: "", phase: null, progressPercent: null };
-  return { ...status, appUpdate: appUpdateState };
+function currentSyncStatus(): SyncStatus & { appUpdate: AppUpdateState; appUpdateProgress: number | null } {
+  const status = syncClient?.getStatus() ?? { state: "offline" as const, lastSyncAt: null, dataVersion: 0, availableVersion: null, serverUrl: "", phase: null, progressPercent: null };
+  return { ...status, appUpdate: appUpdateState, appUpdateProgress };
 }
 
 function startSync() {
@@ -375,6 +395,7 @@ function startSync() {
   const serverUrl = resolveServerUrl(userDataPath);
   syncClient = new SyncClient({
     serverUrl,
+    seedDbPath: seedDatabasePath(),
     dbPath: userDatabasePath(),
     stateFile: syncStateFile(userDataPath),
     openDatabase: (file) => new Database(file),
@@ -390,8 +411,9 @@ function startSync() {
     onDataReplaced: () => sendToOperator("sync:dataChanged"),
   }, readDataVersion(database));
   syncClient.start(SYNC_INTERVAL_MS);
-  startAutoUpdate(serverUrl, UPDATE_CHECK_INTERVAL_MS, (state) => {
+  startAutoUpdate(serverUrl, UPDATE_CHECK_INTERVAL_MS, (state, progress) => {
     appUpdateState = state;
+    appUpdateProgress = progress;
     sendToOperator("sync:status", currentSyncStatus());
   });
 }
@@ -412,6 +434,7 @@ function reportWindowLoadError(error: unknown) {
 }
 
 function createOperatorWindow() {
+  allowOperatorClose = false;
   operatorWindow = new BrowserWindow({
     width: 1420,
     height: 900,
@@ -432,6 +455,13 @@ function createOperatorWindow() {
   operatorWindow.webContents.on("will-navigate", (event, url) => {
     const allowed = devServerUrl ? url.startsWith(devServerUrl) : url.startsWith("file://");
     if (!allowed) event.preventDefault();
+  });
+  operatorWindow.on("close", (event) => {
+    if (allowOperatorClose) return;
+    event.preventDefault();
+    if (closeConfirmationOpen || !operatorWindow) return;
+    closeConfirmationOpen = true;
+    operatorWindow.webContents.send("app:requestCloseConfirmation");
   });
   void loadWindow(operatorWindow, "operator").catch((error: unknown) => {
     reportWindowLoadError(error);
@@ -478,6 +508,15 @@ function createProjectionWindow() {
 }
 
 function registerIpc() {
+  ipcMain.handle("app:confirmClose", (event, shouldClose: unknown) => {
+    assertOperator(event);
+    if (typeof shouldClose !== "boolean") throw new Error("Confirmação de fechamento inválida");
+    closeConfirmationOpen = false;
+    if (!shouldClose || !operatorWindow || operatorWindow.isDestroyed()) return;
+    allowOperatorClose = true;
+    operatorWindow.close();
+  });
+
   ipcMain.handle("app:bootstrap", (event) => {
     assertOperator(event);
     if (!database) throw new Error("Banco local indisponível");
@@ -512,20 +551,33 @@ function registerIpc() {
         "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count FROM songs s JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT 1000",
       ).all();
     }
-    const likeQuery = `%${query.replace(/[\\%_]/g, "\\$&")}%`;
-    if (ftsQuery) {
-      return database.prepare(
-        `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
-         FROM songs s JOIN song_slides sl ON sl.song_id=s.id
-         WHERE s.normalized_title LIKE ? ESCAPE '\\'
-            OR s.number = ?
-            OR s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ?)
-         GROUP BY s.id ORDER BY s.number LIMIT 100`,
-      ).all(likeQuery, exactNumber, ftsQuery);
-    }
+    const titleConditions = tokens.map(() => "s.normalized_title LIKE ? ESCAPE '\\'").join(" AND ");
+    const titleMatches = database.prepare(
+      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
+       FROM songs s JOIN song_slides sl ON sl.song_id=s.id
+       WHERE (${titleConditions}) OR (s.number = ? AND s.title NOT LIKE 'GL - %')
+       GROUP BY s.id
+       ORDER BY CASE
+         WHEN s.number = ? AND s.title NOT LIKE 'GL - %' THEN 0
+         WHEN s.normalized_title = ? THEN 1
+         WHEN s.normalized_title LIKE ? ESCAPE '\\' THEN 2
+         ELSE 3 END,
+         length(s.normalized_title), s.number
+       LIMIT 8`,
+    ).all(
+      ...tokens.map((token) => `%${token.replace(/[\\%_]/g, "\\$&")}%`),
+      exactNumber,
+      exactNumber,
+      query,
+      `${query}%`,
+    );
+    if (titleMatches.length || !ftsQuery) return titleMatches;
     return database.prepare(
-      "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count FROM songs s JOIN song_slides sl ON sl.song_id=s.id WHERE s.normalized_title LIKE ? ESCAPE '\\' GROUP BY s.id ORDER BY s.number LIMIT 100",
-    ).all(likeQuery);
+      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
+       FROM songs s JOIN song_slides sl ON sl.song_id=s.id
+       WHERE s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ?)
+       GROUP BY s.id ORDER BY s.number LIMIT 8`,
+    ).all(ftsQuery);
   });
 
   ipcMain.handle("songs:get", (event, id: unknown) => {
@@ -579,6 +631,12 @@ function registerIpc() {
   ipcMain.handle("sync:retry", async (event) => {
     assertOperator(event);
     await syncClient?.syncNow();
+    return currentSyncStatus();
+  });
+
+  ipcMain.handle("app:updateDownload", async (event) => {
+    assertOperator(event);
+    await downloadAppUpdate();
     return currentSyncStatus();
   });
 
@@ -637,6 +695,19 @@ function registerIpc() {
       slideBackgroundSource: source,
       slideBackgroundDataUrl: resolveSlideBackground(source),
     };
+    broadcastProjection();
+    return projectionState;
+  });
+
+  ipcMain.handle("settings:setProjectionFont", (event, font: unknown) => {
+    assertOperator(event);
+    if (font !== "Segoe UI" && font !== "Arial" && font !== "Verdana" && font !== "Trebuchet MS" && font !== "Georgia") throw new Error("Fonte de projeção inválida");
+    if (!database) throw new Error("Banco local indisponível");
+    database.prepare(
+      `INSERT INTO settings(key,value_json) VALUES('projection_font',?)
+       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
+    ).run(JSON.stringify(font));
+    projectionState = { ...projectionState, projectionFont: font };
     broadcastProjection();
     return projectionState;
   });
@@ -703,6 +774,7 @@ app.whenReady().then(async () => {
   projectionState.backgroundSource = projectionState.backgroundDataUrl ? "windows" : null;
   projectionState.slideBackgroundSource = readSlideBackgroundSource();
   projectionState.slideBackgroundDataUrl = resolveSlideBackground(projectionState.slideBackgroundSource);
+  projectionState.projectionFont = readProjectionFont();
   registerIpc();
   createOperatorWindow();
   createProjectionWindow();

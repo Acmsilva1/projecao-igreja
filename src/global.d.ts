@@ -16,6 +16,7 @@ type ProjectionState = {
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
   slideBackgroundSource: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
+  projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
@@ -43,14 +44,18 @@ type SyncStatusInfo = {
   state: "offline" | "syncing" | "updated" | "pending";
   lastSyncAt: string | null;
   dataVersion: number;
+  availableVersion: number | null;
   serverUrl: string;
   phase: "connecting" | "downloading" | "validating" | "applying" | null;
   progressPercent: number | null;
-  appUpdate: "idle" | "downloading" | "ready";
+  appUpdate: "idle" | "available" | "downloading" | "ready";
+  appUpdateProgress: number | null;
 };
 
 interface Window {
   projectionApp: {
+    confirmClose: (shouldClose: boolean) => Promise<void>;
+    onRequestCloseConfirmation: (callback: () => void) => () => void;
     bootstrap: () => Promise<{
       books: Array<{ id: string; name: string; abbreviation: string; canonical_order: number }>;
       verseCount: number;
@@ -69,8 +74,10 @@ interface Window {
     standby: () => Promise<ProjectionState>;
     chooseBackground: () => Promise<ProjectionState>;
     setSlideBackground: (source: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows") => Promise<ProjectionState>;
+    setProjectionFont: (font: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia") => Promise<ProjectionState>;
     getSyncStatus: () => Promise<SyncStatusInfo>;
     retrySync: () => Promise<SyncStatusInfo>;
+    downloadAppUpdate: () => Promise<SyncStatusInfo>;
     onSyncStatus: (callback: (status: SyncStatusInfo) => void) => () => void;
     onDataChanged: (callback: () => void) => () => void;
     onProjectionState: (callback: (state: ProjectionState) => void) => () => void;

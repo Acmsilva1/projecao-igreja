@@ -13,6 +13,7 @@ export type SyncStatus = {
   state: SyncState;
   lastSyncAt: string | null;
   dataVersion: number;
+  availableVersion: number | null;
   serverUrl: string;
   phase: "connecting" | "downloading" | "validating" | "applying" | null;
   progressPercent: number | null;
@@ -22,6 +23,7 @@ type DatabaseFactory = (file: string) => Database.Database;
 
 export type SyncClientOptions = {
   serverUrl: string;
+  seedDbPath: string;
   dbPath: string;
   stateFile: string;
   openDatabase: DatabaseFactory;
@@ -65,6 +67,7 @@ export function validateSnapshot(db: Database.Database, expectedVersion: number)
 export class SyncClient {
   private status: SyncStatus;
   private running: Promise<void> | null = null;
+  private checking: Promise<void> | null = null;
   private pending: { path: string; version: number } | null = null;
   private timer: NodeJS.Timeout | null = null;
   private intervalMs = 10 * 60 * 1000;
@@ -74,7 +77,7 @@ export class SyncClient {
   constructor(private readonly options: SyncClientOptions, localVersion: number) {
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.tmpPath = `${options.dbPath}.download.tmp`;
-    this.status = { state: "offline", lastSyncAt: this.readLastSync(), dataVersion: localVersion, serverUrl: options.serverUrl, phase: null, progressPercent: null };
+    this.status = { state: "offline", lastSyncAt: this.readLastSync(), dataVersion: localVersion, availableVersion: null, serverUrl: options.serverUrl, phase: null, progressPercent: null };
     fs.rmSync(this.tmpPath, { force: true });
   }
 
@@ -84,7 +87,8 @@ export class SyncClient {
 
   start(intervalMs: number) {
     this.intervalMs = intervalMs;
-    void this.syncNow();
+    if (this.status.lastSyncAt) void this.checkForUpdates();
+    else void this.syncNow();
     this.scheduleNext();
   }
 
@@ -95,9 +99,20 @@ export class SyncClient {
 
   syncNow(): Promise<void> {
     if (!this.running) {
-      this.running = this.runOnce().finally(() => { this.running = null; });
+      this.running = (async () => {
+        if (this.checking) await this.checking;
+        await this.runOnce();
+      })().finally(() => { this.running = null; });
     }
     return this.running;
+  }
+
+  checkForUpdates(): Promise<void> {
+    if (this.running) return this.running;
+    if (!this.checking) {
+      this.checking = this.refreshAvailableVersion().finally(() => { this.checking = null; });
+    }
+    return this.checking;
   }
 
   applyPendingIfSafe() {
@@ -141,10 +156,31 @@ export class SyncClient {
       if (!this.applyPendingIfSafe()) this.setStatus({ state: "pending" });
       if (this.pending) return;
     }
-    this.setStatus({ state: "syncing", phase: "connecting", progressPercent: null });
+    this.setStatus({ state: "syncing", phase: "connecting", progressPercent: null, availableVersion: null });
     try {
-      const remote = await this.fetchVersion();
-      if (remote <= this.status.dataVersion) {
+      let remoteVersion: number | null = null;
+      let remoteError: unknown;
+      try {
+        remoteVersion = await this.fetchVersion();
+      } catch (error) {
+        remoteError = error;
+      }
+      const seedVersion = this.readSeedVersion();
+      const localVersion = this.status.dataVersion;
+      if (seedVersion > localVersion && (remoteVersion === null || seedVersion >= remoteVersion)) {
+        const version = this.prepareSeedSnapshot(seedVersion);
+        this.pending = { path: this.tmpPath, version };
+        if (!this.applyPendingIfSafe()) this.setStatus({ state: "pending", availableVersion: null });
+        return;
+      }
+      if (remoteVersion !== null && remoteVersion > localVersion) {
+        const version = await this.downloadSnapshot(remoteVersion);
+        this.pending = { path: this.tmpPath, version };
+        if (!this.applyPendingIfSafe()) this.setStatus({ state: "pending", availableVersion: null });
+        return;
+      }
+      if (remoteVersion === null && seedVersion <= localVersion) throw remoteError;
+      if (remoteVersion !== null && remoteVersion <= localVersion) {
         if (!this.status.lastSyncAt && this.status.dataVersion > 0) {
           const local = this.options.openDatabase(this.options.dbPath);
           try { validateSnapshot(local, this.status.dataVersion); } finally { local.close(); }
@@ -152,16 +188,36 @@ export class SyncClient {
           throw new Error("A biblioteca ainda não está disponível no servidor");
         }
         this.markUpdated(this.status.dataVersion);
-        return;
       }
-      const version = await this.downloadSnapshot(remote);
-      this.pending = { path: this.tmpPath, version };
-      if (!this.applyPendingIfSafe()) this.setStatus({ state: "pending" });
     } catch (error) {
       fs.rmSync(this.tmpPath, { force: true });
       console.warn("Sincronização indisponível, usando a última cópia local:", errorMessage(error));
       this.setStatus({ state: "offline", phase: null, progressPercent: null });
     }
+  }
+
+  private async refreshAvailableVersion() {
+    const seedVersion = this.readSeedVersion();
+    let remoteVersion = 0;
+    try { remoteVersion = await this.fetchVersion(); } catch { /* Pacotes locais ainda podem conter dados mais novos. */ }
+    const availableVersion = Math.max(seedVersion, remoteVersion);
+    this.setStatus({ availableVersion: availableVersion > this.status.dataVersion ? availableVersion : null });
+  }
+
+  private readSeedVersion() {
+    if (!fs.existsSync(this.options.seedDbPath)) return 0;
+    const seed = this.options.openDatabase(this.options.seedDbPath);
+    try { return readDataVersion(seed); } finally { seed.close(); }
+  }
+
+  private prepareSeedSnapshot(version: number) {
+    this.setStatus({ state: "syncing", phase: "downloading", progressPercent: 0, availableVersion: null });
+    fs.rmSync(this.tmpPath, { force: true });
+    fs.copyFileSync(this.options.seedDbPath, this.tmpPath);
+    this.setStatus({ state: "syncing", phase: "validating", progressPercent: 90 });
+    const candidate = this.options.openDatabase(this.tmpPath);
+    try { validateSnapshot(candidate, version); } finally { candidate.close(); }
+    return version;
   }
 
   private async fetchVersion() {
@@ -259,7 +315,7 @@ export class SyncClient {
     } catch (error) {
       console.warn("Não foi possível gravar o estado da sincronização:", errorMessage(error));
     }
-    this.setStatus({ state: "updated", lastSyncAt, dataVersion: version, phase: null, progressPercent: 100 });
+    this.setStatus({ state: "updated", lastSyncAt, dataVersion: version, availableVersion: null, phase: null, progressPercent: 100 });
     this.scheduleNext();
   }
 
@@ -281,7 +337,8 @@ export class SyncClient {
     if (this.timer) clearTimeout(this.timer);
     const delay = this.status.lastSyncAt ? this.intervalMs : Math.min(this.intervalMs, 15_000);
     this.timer = setTimeout(() => {
-      void this.syncNow().finally(() => this.scheduleNext());
+      const refresh = this.status.lastSyncAt ? this.checkForUpdates() : this.syncNow();
+      void refresh.finally(() => this.scheduleNext());
     }, delay);
     this.timer.unref?.();
   }

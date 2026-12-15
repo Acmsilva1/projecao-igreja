@@ -18,6 +18,7 @@ type ProjectionState = {
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
   slideBackgroundSource: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
+  projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
@@ -45,13 +46,21 @@ type SyncStatusInfo = {
   state: "offline" | "syncing" | "updated" | "pending";
   lastSyncAt: string | null;
   dataVersion: number;
+  availableVersion: number | null;
   serverUrl: string;
   phase: "connecting" | "downloading" | "validating" | "applying" | null;
   progressPercent: number | null;
-  appUpdate: "idle" | "downloading" | "ready";
+  appUpdate: "idle" | "available" | "downloading" | "ready";
+  appUpdateProgress: number | null;
 };
 
 const api = {
+  confirmClose: (shouldClose: boolean): Promise<void> => ipcRenderer.invoke("app:confirmClose", shouldClose),
+  onRequestCloseConfirmation: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("app:requestCloseConfirmation", listener);
+    return () => ipcRenderer.removeListener("app:requestCloseConfirmation", listener);
+  },
   bootstrap: () => ipcRenderer.invoke("app:bootstrap"),
   listDisplays: (): Promise<DisplayInfo[]> => ipcRenderer.invoke("app:displays"),
   searchSongs: (query: string): Promise<SongSummary[]> => ipcRenderer.invoke("songs:search", query),
@@ -69,8 +78,11 @@ const api = {
   chooseBackground: (): Promise<ProjectionState> => ipcRenderer.invoke("settings:chooseBackground"),
   setSlideBackground: (source: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows"): Promise<ProjectionState> =>
     ipcRenderer.invoke("settings:setSlideBackground", source),
+  setProjectionFont: (font: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia"): Promise<ProjectionState> =>
+    ipcRenderer.invoke("settings:setProjectionFont", font),
   getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),
   retrySync: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:retry"),
+  downloadAppUpdate: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("app:updateDownload"),
   onSyncStatus: (callback: (status: SyncStatusInfo) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, status: SyncStatusInfo) => callback(status);
     ipcRenderer.on("sync:status", listener);

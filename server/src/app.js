@@ -147,7 +147,8 @@ export function createApp({ config, db, snapshots }) {
       const form = await readForm(req);
       try {
         const result = songs.saveSong(db, null, songFromForm(form));
-        return redirect(res, `/admin?ok=${encodeURIComponent(`Louvor ${result.song.number} criado. Versão dos dados: ${result.version}.`)}`);
+        const label = /^GL\s*-\s*/i.test(result.song.title) ? result.song.title : `Louvor ${result.song.number}`;
+        return redirect(res, `/admin?ok=${encodeURIComponent(`${label} criado. Versão dos dados: ${result.version}.`)}`);
       } catch (error) {
         if (!(error instanceof songs.ValidationError)) throw error;
         return sendHtml(res, 422, views.songFormPage({ mode: "create", values: Object.fromEntries(form), errors: error.messages, version }));
@@ -179,7 +180,8 @@ export function createApp({ config, db, snapshots }) {
         const form = await readForm(req);
         try {
           const result = songs.saveSong(db, number, songFromForm(form));
-          return redirect(res, `/admin?ok=${encodeURIComponent(`Louvor ${result.song.number} salvo. Versão dos dados: ${result.version}.`)}`);
+          const label = /^GL\s*-\s*/i.test(result.song.title) ? result.song.title : `Louvor ${result.song.number}`;
+          return redirect(res, `/admin?ok=${encodeURIComponent(`${label} salvo. Versão dos dados: ${result.version}.`)}`);
         } catch (error) {
           if (!(error instanceof songs.ValidationError)) throw error;
           return sendHtml(res, 422, views.songFormPage({ mode: "edit", originalNumber: number, values: Object.fromEntries(form), errors: error.messages, version }));

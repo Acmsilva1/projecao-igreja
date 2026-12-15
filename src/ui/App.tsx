@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 type Bootstrap = Awaited<ReturnType<typeof window.projectionApp.bootstrap>>;
 
@@ -12,6 +12,10 @@ function backgroundStyle(backgroundDataUrl: string | null) {
 
 function isChorusLabel(line: string) {
   return /^CORO(?:\s*\(?\s*(?:\d+\s*X|X\s*\d+)\s*\)?)?$/i.test(line.trim());
+}
+
+function isGroupSong(title: string) {
+  return /^GL\s*-\s*/i.test(title);
 }
 
 function SongTextContent({ text, projected = false }: { text: string; projected?: boolean }) {
@@ -78,9 +82,9 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     fitText();
     void document.fonts?.ready.then(fitText);
     return () => observer.disconnect();
-  }, [live, state.text, state.contentType, state.slidePosition, state.slideCount]);
+  }, [live, state.text, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={backgroundStyle(background)}>
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
     {live ? <>
       {state.songTitle && <div className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
         {state.songNumber !== null ? <>
@@ -175,7 +179,7 @@ export function App() {
     mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
     songTitle: null, slidePosition: null, slideCount: null, bibleBookId: null,
     bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [], backgroundDataUrl: null,
-    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church",
+    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionFont: "Segoe UI",
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -185,7 +189,9 @@ export function App() {
   const [playlist, setPlaylist] = useState<SongSummary[]>([]);
   const [selectedPlaylistSongId, setSelectedPlaylistSongId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState("");
+  const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false);
   const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
+  const [fontModalOpen, setFontModalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedSong, setSelectedSong] = useState<SongDetails | null>(null);
   const [selectedPosition, setSelectedPosition] = useState(1);
@@ -346,6 +352,11 @@ export function App() {
   }, [projectionView, libraryMode, bibleChapter?.book.id, bibleChapter?.chapter, selectedVerse, selectedVerseCount]);
 
   const firstSyncIncomplete = !projectionView && !syncStatus?.lastSyncAt;
+  const dataUpdateAvailable = Boolean(syncStatus?.availableVersion && syncStatus.availableVersion > syncStatus.dataVersion);
+  const showDataUpdateNotice = dataUpdateAvailable || syncStatus?.state === "syncing" || syncStatus?.state === "pending";
+  const appUpdateState = syncStatus?.appUpdate ?? "idle";
+  const appUpdateProgress = syncStatus?.appUpdateProgress ?? null;
+  const showAppUpdateNotice = appUpdateState !== "idle";
   const projectionLocked = !projectionView && state.mode === "CONTENT";
   const songScreenLocked = projectionLocked && libraryMode === "songs";
   const bibleSingleProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length === 1;
@@ -357,17 +368,45 @@ export function App() {
     : 0;
   const visibleSlides = selectedSong?.slides.slice(selectedSlideIndex, selectedSlideIndex + 1) ?? [];
 
+  useEffect(() => {
+    if (projectionView) return;
+    return window.projectionApp.onRequestCloseConfirmation(() => setCloseConfirmationOpen(true));
+  }, [projectionView]);
+
+  function respondToCloseConfirmation(shouldClose: boolean) {
+    setCloseConfirmationOpen(false);
+    void window.projectionApp.confirmClose(shouldClose);
+  }
+
   async function retryInitialSync() {
     setRetryingSync(true);
     try { setSyncStatus(await window.projectionApp.retrySync()); }
     finally { setRetryingSync(false); }
   }
 
+  async function updateLibrary() {
+    setRetryingSync(true);
+    try { setSyncStatus(await window.projectionApp.retrySync()); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível atualizar a biblioteca."); }
+    finally { setRetryingSync(false); }
+  }
+
+  async function downloadApplicationUpdate() {
+    try { setSyncStatus(await window.projectionApp.downloadAppUpdate()); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível baixar a atualização do app."); }
+  }
+
   useEffect(() => {
     function handleKeyboard(event: KeyboardEvent) {
-      if (event.key === "Escape" && backgroundModalOpen) {
+      if (event.key === "Escape" && closeConfirmationOpen) {
+        event.preventDefault();
+        respondToCloseConfirmation(false);
+        return;
+      }
+      if (event.key === "Escape" && (backgroundModalOpen || fontModalOpen)) {
         event.preventDefault();
         setBackgroundModalOpen(false);
+        setFontModalOpen(false);
         return;
       }
       if (event.key === "Escape" && state.mode === "CONTENT") {
@@ -399,7 +438,7 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [selectedSong, selectedPosition, state.mode, state.contentType, state.songId, backgroundModalOpen]);
+  }, [selectedSong, selectedPosition, state.mode, state.contentType, state.songId, backgroundModalOpen, fontModalOpen, closeConfirmationOpen]);
 
   async function selectSong(id: string) {
     try {
@@ -421,6 +460,13 @@ export function App() {
     setPlaylist((current) => current.filter((item) => item.id !== id));
     if (selectedPlaylistSongId === id) setSelectedPlaylistSongId(null);
     if (selectedSong?.id === id) setSelectedSong(null);
+  }
+
+  function clearPlaylist() {
+    setPlaylist([]);
+    setSelectedPlaylistSongId(null);
+    setSelectedSong(null);
+    setSelectedPosition(1);
   }
 
   function showToast(message: string) {
@@ -526,6 +572,15 @@ export function App() {
     }
   }
 
+  async function selectProjectionFont(font: ProjectionState["projectionFont"]) {
+    try {
+      setState(await window.projectionApp.setProjectionFont(font));
+      setFontModalOpen(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível alterar a fonte da projeção.");
+    }
+  }
+
   if (projectionView) {
     return (
       <main className="projection-screen">
@@ -565,19 +620,40 @@ export function App() {
           <button className={`nav-item${libraryMode === "bible" ? " active" : ""}`} onClick={() => setLibraryMode("bible")}><span>▤</span> Bíblia <span className="nav-count">{bootstrap?.books.length ?? 66}</span></button>
         </nav>
         <div className="topbar-status">
-          {syncStatus?.appUpdate === "ready" && <div className="sync-status">Nova versão instala ao fechar</div>}
           <div className="live-indicator"><span className="live-dot" />{state.text ? "CONTEÚDO AO VIVO" : "EM ESPERA"}</div>
         </div>
       </header>
       {toastMessage && <div className="operator-toast" role="status">{toastMessage}</div>}
+      {(showDataUpdateNotice || showAppUpdateNotice) && <aside className="updates-corner" aria-live="polite">
+        {showDataUpdateNotice && <section className="update-card data-update-card">
+          <div className="update-card-copy">
+            <strong>{syncStatus?.state === "pending" ? "Biblioteca pronta para aplicar" : syncStatus?.state === "syncing" ? "Atualizando a biblioteca" : "Atualização da biblioteca disponível"}</strong>
+            <span>{syncStatus?.state === "pending" ? "Será aplicada ao voltar ao lobby." : syncStatus?.state === "syncing" ? SYNC_PHASES[syncStatus.phase ?? "connecting"] : "Baixe os dados novos em segundo plano."}</span>
+          </div>
+          {syncStatus?.state === "syncing" || syncStatus?.state === "pending" ? <div className="update-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={syncStatus.progressPercent ?? undefined}>
+            <span className={syncStatus.progressPercent == null ? "indeterminate" : ""} style={syncStatus.progressPercent == null ? undefined : { width: `${syncStatus.progressPercent}%` }} />
+          </div> : <button className="update-action" disabled={retryingSync} onClick={() => void updateLibrary()}>{retryingSync ? "Iniciando…" : "Atualizar dados"}</button>}
+          {syncStatus?.state === "syncing" && syncStatus.progressPercent != null && <small>{syncStatus.progressPercent}%</small>}
+        </section>}
+        {showAppUpdateNotice && <section className="update-card app-update-card">
+          <div className="update-card-copy">
+            <strong>{appUpdateState === "available" ? "Nova versão do app disponível" : appUpdateState === "downloading" ? "Baixando atualização do app" : "Nova versão pronta para instalar"}</strong>
+            <span>{appUpdateState === "available" ? "Baixe quando quiser; a instalação acontece ao fechar o app." : appUpdateState === "downloading" ? "O app continua funcionando. A instalação será ao fechar." : "A atualização será instalada quando você fechar o app."}</span>
+          </div>
+          {appUpdateState === "available" ? <button className="update-action" onClick={() => void downloadApplicationUpdate()}>Baixar atualização</button> : <div className="update-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={appUpdateProgress ?? (appUpdateState === "ready" ? 100 : undefined)}>
+            <span className={appUpdateProgress == null && appUpdateState !== "ready" ? "indeterminate" : ""} style={appUpdateProgress == null && appUpdateState !== "ready" ? undefined : { width: `${appUpdateProgress ?? 100}%` }} />
+          </div>}
+          {appUpdateState === "downloading" && appUpdateProgress != null && <small>{appUpdateProgress}%</small>}
+        </section>}
+      </aside>}
       <div className={`workspace${operatorPanelLocked ? " projection-locked" : ""}`}>
         <aside className="sidebar">
           {libraryMode === "songs" && <>
-          <div className="playlist-heading"><div><p className="section-label">SEQUÊNCIA</p><h2>Lista de reprodução</h2></div><span className="playlist-heading-trailing">{songScreenLocked && <span className="lock-indicator" title="Lista de louvores bloqueada durante a projeção">🔒</span>}<span className="playlist-count">{playlist.length}</span></span></div>
+          <div className="playlist-heading"><div><p className="section-label">SEQUÊNCIA</p><h2>Lista de reprodução</h2></div><span className="playlist-heading-trailing">{songScreenLocked && <span className="lock-indicator" title="Lista de louvores bloqueada durante a projeção">🔒</span>}<button className="playlist-clear" disabled={playlist.length === 0 || projectionLocked} onClick={clearPlaylist} title={projectionLocked ? "Volte ao lobby para alterar a lista" : "Apagar todos os louvores da lista"}>Limpar</button><span className="playlist-count">{playlist.length}</span></span></div>
           <div className="playlist-list" aria-label="Lista de reprodução">
               {playlist.map((song, index) => <div className={`playlist-item${selectedPlaylistSongId === song.id ? " selected" : ""}${projectionLocked ? " locked" : ""}`} key={song.id} aria-disabled={projectionLocked} onClick={() => { if (projectionLocked) return; setSelectedPlaylistSongId(song.id); void selectSong(song.id); }} onDoubleClick={() => { if (projectionLocked) showToast("Não é possível trocar a lista durante uma projeção. Pressione Esc para voltar ao lobby."); }} title={projectionLocked ? "Lista bloqueada até voltar ao lobby (Esc)" : "Clique para abrir as estrofes"}>
                 <span className="playlist-index">{String(index + 1).padStart(2, "0")}</span>
-                <span className="playlist-copy"><strong>{song.title}</strong><small>Louvor {String(song.number).padStart(2, "0")}</small></span>
+                <span className="playlist-copy"><strong>{song.title}</strong><small>{isGroupSong(song.title) ? "Grupo de Louvor" : `Louvor ${String(song.number).padStart(2, "0")}`}</small></span>
                 <button className="song-queue-project" disabled={projectionLocked} title="Projetar este louvor desde a estrofe 1" onClick={(event) => { event.stopPropagation(); void startSongProjection(song.id); }}><span className="play-pulse">▶</span></button>
                 <button className="playlist-remove" aria-label={`Remover ${song.title} da lista`} disabled={projectionLocked} onClick={(event) => { event.stopPropagation(); removeSongFromPlaylist(song.id); }}>×</button>
               </div>)}
@@ -610,7 +686,7 @@ export function App() {
                 <div className="results-heading">{songs.length} {songs.length === 1 ? "RESULTADO" : "RESULTADOS"}</div>
                 {songs.map((song) => (
                   <button className={`song-result${playlist.some((item) => item.id === song.id) ? " selected" : ""}`} key={song.id} onClick={() => void chooseSearchedSong(song)}>
-                    <span className="song-number">{String(song.number).padStart(2, "0")}</span>
+                    {!isGroupSong(song.title) && <span className="song-number">{String(song.number).padStart(2, "0")}</span>}
                     <span className="song-result-copy"><span className="song-result-title">{song.title}</span><span className="song-slide-count">{song.slide_count} estrofes</span></span>
                     {playlist.some((item) => item.id === song.id) && <span className="song-added-mark" aria-label="Adicionado à lista">✓</span>}
                   </button>
@@ -625,7 +701,7 @@ export function App() {
                 <>
                   <div className="song-detail-heading">
                     <div className="song-detail-titleblock">
-                      <div className="song-detail-meta"><div className="eyebrow">LOUVOR {String(selectedSong.number).padStart(2, "0")}</div></div>
+                      <div className="song-detail-meta"><div className="eyebrow">{isGroupSong(selectedSong.title) ? "GRUPO DE LOUVOR" : `LOUVOR ${String(selectedSong.number).padStart(2, "0")}`}</div></div>
                       <h2>{selectedSong.title}</h2>
                     </div>
                   </div>
@@ -704,7 +780,7 @@ export function App() {
         </section>
 
         <aside className="live-panel">
-          <div className="panel-heading"><div><div className="eyebrow">SAÍDA</div><h2>Projeção ao vivo</h2></div><button className="background-button" title="Escolher o fundo usado nos slides projetados" onClick={() => setBackgroundModalOpen(true)}>Imagem de fundo</button></div>
+          <div className="panel-heading"><div><div className="eyebrow">SAÍDA</div><h2>Projeção ao vivo</h2></div><div className="projection-appearance-actions"><button className="background-button" title="Escolher o fundo usado nos slides projetados" onClick={() => setBackgroundModalOpen(true)}>Imagem de fundo</button><button className="background-button" title="Escolher a fonte dos slides projetados" onClick={() => setFontModalOpen(true)}>Fontes</button></div></div>
           <div className="preview-frame">
             <ProjectionCanvas state={state} />
             {projectionLocked && <div className="preview-lock-message"><span>🔒</span> {state.contentType === "song" ? "Louvor ativo · Bíblia em preparo" : bibleMultiProjection ? "Passagem múltipla ativa · Esc para liberar" : "Versículo ativo · duplo clique para trocar"}</div>}
@@ -751,10 +827,34 @@ export function App() {
           <div className="background-modal-footer"><span>O fundo escolhido será usado em louvores e passagens bíblicas.</span><button onClick={() => setBackgroundModalOpen(false)}>Fechar</button></div>
         </section>
       </div>}
+      {fontModalOpen && <div className="background-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setFontModalOpen(false); }}>
+        <section className="background-modal font-modal" role="dialog" aria-modal="true" aria-labelledby="font-modal-title">
+          <div className="background-modal-heading"><div><div className="eyebrow">APARÊNCIA DOS SLIDES</div><h2 id="font-modal-title">Escolha a fonte</h2><p>A fonte selecionada aparece igual na prévia e na tela de projeção.</p></div><button className="modal-close" aria-label="Fechar" onClick={() => setFontModalOpen(false)}>×</button></div>
+          <div className="projection-font-options">{([
+            ["Segoe UI", "Padrão", "Fonte atual do aplicativo"],
+            ["Arial", "Arial", "Simples e familiar"],
+            ["Verdana", "Verdana", "Traços abertos para leitura à distância"],
+            ["Trebuchet MS", "Trebuchet", "Formas arredondadas e claras"],
+            ["Georgia", "Georgia", "Estilo serifado"],
+          ] as const).map(([font, label, description]) => <button key={font} className={`projection-font-option${state.projectionFont === font ? " selected" : ""}`} onClick={() => void selectProjectionFont(font)}>
+            <span className="projection-font-sample" style={{ fontFamily: `'${font}', sans-serif` }}>{"Louvores e Bíblia"}</span><span className="projection-font-copy"><strong>{label}</strong><small>{description}</small></span><span className="background-option-check">{state.projectionFont === font ? "✓" : ""}</span>
+          </button>)}</div>
+          <div className="background-modal-footer"><span>A escolha fica salva neste dispositivo e vale para louvores e Bíblia.</span><button onClick={() => setFontModalOpen(false)}>Fechar</button></div>
+        </section>
+      </div>}
       <footer className="statusbar">
         <span>{bootstrap ? `${bootstrap.books.length} livros bíblicos · ${bootstrap.verseCount.toLocaleString("pt-BR")} versículos` : "Carregando banco local…"}</span>
         <span>{bootstrap ? `${bootstrap.songCount} louvores · ${bootstrap.songSlides.toLocaleString("pt-BR")} estrofes` : ""}</span>
       </footer>
+      {closeConfirmationOpen && <div className="close-confirm-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) respondToCloseConfirmation(false); }}>
+        <section className="close-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="close-confirm-title" aria-describedby="close-confirm-description">
+          <div className="close-confirm-icon" aria-hidden="true">⏻</div>
+          <p className="eyebrow">ENCERRAR A SESSÃO</p>
+          <h2 id="close-confirm-title">Fechar o Projeção Igreja?</h2>
+          <p id="close-confirm-description">A tela de projeção também será encerrada.</p>
+          <div className="close-confirm-actions"><button className="close-confirm-cancel" onClick={() => respondToCloseConfirmation(false)}>Continuar usando</button><button className="close-confirm-accept" onClick={() => respondToCloseConfirmation(true)}>Fechar aplicativo</button></div>
+        </section>
+      </div>}
     </main>
   );
 }

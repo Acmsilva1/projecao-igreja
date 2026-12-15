@@ -39,13 +39,17 @@ export function parseStanzas(text) {
 
 export function validateSongInput(input) {
   const errors = [];
-  const number = typeof input.number === "string" && input.number.trim() !== "" ? Number(input.number) : input.number;
-  if (typeof number !== "number" || !Number.isInteger(number) || number < 0 || number > 999) {
+  const numberIsBlank = typeof input.number === "string" && input.number.trim() === "";
+  const number = numberIsBlank ? null : (typeof input.number === "string" ? Number(input.number) : input.number);
+  if (number !== null && (typeof number !== "number" || !Number.isInteger(number) || number < 0 || number > 999)) {
     errors.push("O número deve ser um inteiro de 0 a 999.");
   }
   const title = typeof input.title === "string" ? input.title.trim().replace(/\s+/g, " ") : "";
+  const groupSong = /^GL\s*-\s*\S/i.test(title);
   if (!title) errors.push("Informe o título.");
   else if (title.length > MAX_TITLE_LENGTH) errors.push(`O título deve ter até ${MAX_TITLE_LENGTH} caracteres.`);
+  if (number === null && !groupSong) errors.push("Deixe o número vazio somente para louvores do Grupo de Louvor com título iniciado por GL -.");
+  if (number !== null && groupSong) errors.push("Louvores GL não recebem número. Deixe o campo vazio.");
   const stanzas = Array.isArray(input.stanzas)
     ? input.stanzas.map((stanza) => (typeof stanza === "string" ? stanza.replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "") : ""))
     : null;
@@ -70,7 +74,7 @@ export function listSongs(db, query = "") {
   const exactNumber = /^\d{1,3}$/.test(normalized) ? Number(normalized) : -1;
   return db.prepare(
     `SELECT s.number,s.title,count(sl.id) AS slide_count FROM songs s LEFT JOIN song_slides sl ON sl.song_id=s.id
-     WHERE s.normalized_title LIKE ? ESCAPE '\\' OR s.number = ?
+     WHERE s.normalized_title LIKE ? ESCAPE '\\' OR (s.number = ? AND s.title NOT LIKE 'GL - %')
      GROUP BY s.id ORDER BY s.number LIMIT 200`,
   ).all(like, exactNumber);
 }
@@ -103,9 +107,19 @@ function insertSong(db, collection, song) {
 }
 
 export function saveSong(db, originalNumber, input) {
-  const song = validateSongInput(input);
+  const title = typeof input.title === "string" ? input.title : "";
+  const validationInput = originalNumber !== null && /^GL\s*-\s*\S/i.test(title)
+    ? { ...input, number: "" }
+    : input;
+  const song = validateSongInput(validationInput);
   return transaction(db, () => {
     const collection = collectionId(db);
+    if (song.number === null) {
+      song.number = originalNumber ?? (db.prepare(
+        "SELECT coalesce(max(number),0)+1 AS number FROM songs WHERE collection_id=?",
+      ).get(collection).number);
+      if (song.number > 999) throw new ValidationError(["Não há mais números internos disponíveis para louvores GL."]);
+    }
     const exists = (number) => Boolean(db.prepare("SELECT 1 FROM songs WHERE id=?").get(songIdFor(collection, number)));
     if (originalNumber === null) {
       if (exists(song.number)) throw new ValidationError([`Já existe um louvor com o número ${song.number}.`]);
