@@ -1,7 +1,7 @@
 # Checkpoint — Projeção Igreja
 
 Data: 15/12/2026
-Estado: preparando release 1.0.3, com instalador NSIS único e atualização visual de tipografia. A VPS está na release 1.0.1 até confirmação do pacote e do canal. Base local v4 e servidor v5. Não declarar publicação 1.0.3 concluída até confirmar push, pacote, canal e health check da VPS.
+Estado: release 1.0.3 publicada no Git e na VPS, com instalador NSIS único e atualização visual de tipografia. Pacote e manifesto confirmados por hash/tamanho e URL pública; VPS mantém apenas os artefatos atuais. Base local v4 e servidor v5.
 
 > Para o estado funcional e instruções atualizadas, consulte [README.md](README.md) e [Manual de operação](docs/MANUAL-OPERACAO.md). As seções históricas abaixo registram a origem e a validação das fontes; as etapas de MVP já concluídas não são pendências atuais.
 
