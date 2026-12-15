@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 
 type ProjectionState = {
   mode: "STANDBY" | "CONTENT";
-  contentType: "song" | "bible" | null;
+  contentType: "song" | "bible" | "personal" | null;
   text: string;
   songId: string | null;
   songNumber: number | null;
@@ -14,6 +14,9 @@ type ProjectionState = {
   bibleStartVerse: number | null;
   bibleEndVerse: number | null;
   bibleVerseNumbers: number[];
+  personalPresentationId: string | null;
+  personalPresentationName: string | null;
+  personalPresentationFormat: "pdf" | "pptx" | null;
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
@@ -41,6 +44,8 @@ type BibleChapter = {
   chapterCount: number;
   verses: Array<{ verse: number; text: string }>;
 };
+type PersonalPresentation = { id: string; name: string; format: "pdf" | "pptx" };
+type PersonalPresentationBytes = PersonalPresentation & { bytes: Uint8Array };
 
 type SyncStatusInfo = {
   state: "offline" | "syncing" | "updated" | "pending";
@@ -72,6 +77,11 @@ const api = {
     ipcRenderer.invoke("projection:showSongSlide", songId, slidePosition),
   showBibleVerses: (bookId: string, chapter: number, verses: number[]): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, verses),
+  choosePersonalPresentation: (): Promise<PersonalPresentation | null> => ipcRenderer.invoke("personal:choose"),
+  clearPersonalPresentation: (): Promise<void> => ipcRenderer.invoke("personal:clear"),
+  readPersonalPresentation: (id: string): Promise<PersonalPresentationBytes> => ipcRenderer.invoke("personal:read", id),
+  showPersonalSlide: (id: string, slidePosition: number, slideCount: number): Promise<ProjectionState> =>
+    ipcRenderer.invoke("projection:showPersonalSlide", id, slidePosition, slideCount),
   navigateLive: (direction: -1 | 1): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:navigate", direction),
   standby: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:standby"),

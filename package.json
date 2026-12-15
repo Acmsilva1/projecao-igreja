@@ -1,6 +1,6 @@
 {
   "name": "projecao-igreja",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "Aplicativo de projeção para igreja: funciona offline e sincroniza dados com o servidor quando há internet",
   "main": "dist-electron/main.js",
@@ -15,8 +15,10 @@
     "test:sync": "tsc -p tsconfig.electron.json && node --disable-warning=ExperimentalWarning tests/sync.test.mjs"
   },
   "dependencies": {
+    "@meshesha/pptxjs": "2.0.0",
     "better-sqlite3": "13.2.0",
     "electron-updater": "6.8.11",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
@@ -67,7 +69,9 @@
     ],
     "win": {
       "icon": "build/icon.ico",
-      "target": ["nsis"]
+      "target": [
+        "nsis"
+      ]
     },
     "nsis": {
       "oneClick": false,

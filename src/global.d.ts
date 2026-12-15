@@ -1,6 +1,6 @@
 type ProjectionState = {
   mode: "STANDBY" | "CONTENT";
-  contentType: "song" | "bible" | null;
+  contentType: "song" | "bible" | "personal" | null;
   text: string;
   songId: string | null;
   songNumber: number | null;
@@ -12,6 +12,9 @@ type ProjectionState = {
   bibleStartVerse: number | null;
   bibleEndVerse: number | null;
   bibleVerseNumbers: number[];
+  personalPresentationId: string | null;
+  personalPresentationName: string | null;
+  personalPresentationFormat: "pdf" | "pptx" | null;
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
@@ -39,6 +42,8 @@ type BibleChapter = {
   chapterCount: number;
   verses: Array<{ verse: number; text: string }>;
 };
+type PersonalPresentation = { id: string; name: string; format: "pdf" | "pptx" };
+type PersonalPresentationBytes = PersonalPresentation & { bytes: Uint8Array };
 
 type SyncStatusInfo = {
   state: "offline" | "syncing" | "updated" | "pending";
@@ -70,6 +75,10 @@ interface Window {
     getProjectionState: () => Promise<ProjectionState>;
     showSongSlide: (songId: string, slidePosition: number) => Promise<ProjectionState>;
     showBibleVerses: (bookId: string, chapter: number, verses: number[]) => Promise<ProjectionState>;
+    choosePersonalPresentation: () => Promise<PersonalPresentation | null>;
+    clearPersonalPresentation: () => Promise<void>;
+    readPersonalPresentation: (id: string) => Promise<PersonalPresentationBytes>;
+    showPersonalSlide: (id: string, slidePosition: number, slideCount: number) => Promise<ProjectionState>;
     navigateLive: (direction: -1 | 1) => Promise<ProjectionState>;
     standby: () => Promise<ProjectionState>;
     chooseBackground: () => Promise<ProjectionState>;

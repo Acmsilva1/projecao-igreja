@@ -1,6 +1,10 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import packageInfo from "../../package.json";
 import appIconUrl from "../../build/icon.png";
+import { PersonalSlidesPanel } from "./PersonalSlidesPanel";
+import type { PersonalPresentation } from "./PersonalSlideRenderer";
+
+const PersonalSlideRenderer = lazy(() => import("./PersonalSlideRenderer").then((module) => ({ default: module.PersonalSlideRenderer })));
 
 type Bootstrap = Awaited<ReturnType<typeof window.projectionApp.bootstrap>>;
 
@@ -47,7 +51,7 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
 }
 
 function ProjectionCanvas({ state }: { state: ProjectionState }) {
-  const live = state.mode === "CONTENT" && Boolean(state.text);
+  const live = state.mode === "CONTENT" && (state.contentType === "personal" ? Boolean(state.personalPresentationId) : Boolean(state.text));
   const background = live ? state.slideBackgroundDataUrl : state.backgroundDataUrl;
   const titleWords = state.songTitle?.trim().split(/\s+/) ?? [];
   const titleFirstWord = titleWords[0] ?? "";
@@ -86,8 +90,10 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     return () => observer.disconnect();
   }, [live, state.text, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background, live && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
-    {live ? <>
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" ? " personal-projection-canvas" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background, live && state.slideBackgroundSource === "church" && state.contentType !== "personal"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+    {live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
+      ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
+      : live ? <>
       {state.songTitle && <div className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
         {state.songNumber !== null ? <>
           <span className="projected-song-prefix"><span className="projected-song-number">{String(state.songNumber).padStart(2, "0")}</span><span>-</span><span>{titleFirstWord}</span></span>
@@ -180,7 +186,8 @@ export function App() {
   const [state, setState] = useState<ProjectionState>({
     mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
     songTitle: null, slidePosition: null, slideCount: null, bibleBookId: null,
-    bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [], backgroundDataUrl: null,
+    bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
+    personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null, backgroundDataUrl: null,
     backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionFont: "Segoe UI",
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
@@ -199,7 +206,10 @@ export function App() {
   const [query, setQuery] = useState("");
   const [selectedSong, setSelectedSong] = useState<SongDetails | null>(null);
   const [selectedPosition, setSelectedPosition] = useState(1);
-  const [libraryMode, setLibraryMode] = useState<"songs" | "bible">("songs");
+  const [libraryMode, setLibraryMode] = useState<"songs" | "bible" | "personal">("songs");
+  const [personalPresentation, setPersonalPresentation] = useState<PersonalPresentation | null>(null);
+  const [personalSlidePosition, setPersonalSlidePosition] = useState(1);
+  const [personalSlideCount, setPersonalSlideCount] = useState(0);
   const [selectedBookId, setSelectedBookId] = useState("");
   const [draftBookId, setDraftBookId] = useState("");
   const [chapterNumber, setChapterNumber] = useState(1);
@@ -232,6 +242,15 @@ export function App() {
     const unsubscribeData = window.projectionApp.onDataChanged(() => setDataRevision((value) => value + 1));
     return () => { unsubscribe(); unsubscribeSync(); unsubscribeData(); };
   }, [projectionView]);
+
+  useEffect(() => {
+    if (projectionView || state.contentType !== "personal" || state.slidePosition == null) return;
+    setPersonalSlidePosition(state.slidePosition);
+    if (state.slideCount != null) setPersonalSlideCount(state.slideCount);
+    if (state.personalPresentationId && state.personalPresentationFormat) {
+      setPersonalPresentation({ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat });
+    }
+  }, [projectionView, state.contentType, state.slidePosition, state.slideCount, state.personalPresentationId, state.personalPresentationName, state.personalPresentationFormat]);
 
   useEffect(() => {
     if (projectionView || state.mode !== "CONTENT" || state.contentType !== "song" || !state.songId || state.slidePosition == null) return;
@@ -364,6 +383,7 @@ export function App() {
   const closeFlowHasAppUpdate = appUpdateState !== "idle";
   const projectionLocked = !projectionView && state.mode === "CONTENT";
   const songProjectionActive = projectionLocked && state.contentType === "song";
+  const personalProjectionActive = projectionLocked && state.contentType === "personal";
   const songProjectionBlockedByBible = projectionLocked && state.contentType === "bible";
   const songScreenLocked = songProjectionActive && libraryMode === "songs";
   const bibleSingleProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length === 1;
@@ -371,6 +391,8 @@ export function App() {
   const bibleMultiSelectionStatic = (libraryMode === "bible" && multiSelectionEnabled) || bibleMultiProjection;
   const bibleFiltersLocked = projectionLocked && state.contentType === "bible";
   const operatorPanelLocked = songScreenLocked || (libraryMode === "bible" && bibleMultiProjection);
+  const personalSelectionBlocked = songProjectionActive || personalProjectionActive;
+  const personalProjectionBlocked = projectionLocked && !personalProjectionActive;
   const selectedSlideIndex = selectedSong
     ? Math.max(0, selectedSong.slides.findIndex((slide) => slide.position === selectedPosition))
     : 0;
@@ -577,10 +599,51 @@ export function App() {
       void window.projectionApp.navigateLive(direction);
       return;
     }
+    if (libraryMode === "personal" && personalSlideCount) {
+      setPersonalSlidePosition((position) => Math.max(1, Math.min(personalSlideCount, position + direction)));
+      return;
+    }
     if (!selectedSong) return;
     const currentIndex = Math.max(0, selectedSong.slides.findIndex((slide) => slide.position === selectedPosition));
     const nextIndex = Math.max(0, Math.min(selectedSong.slides.length - 1, currentIndex + direction));
     setSelectedPosition(selectedSong.slides[nextIndex]?.position ?? 1);
+  }
+
+  async function choosePersonalPresentation() {
+    try {
+      const selected = await window.projectionApp.choosePersonalPresentation();
+      if (!selected) return;
+      setPersonalPresentation(selected);
+      setPersonalSlidePosition(1);
+      setPersonalSlideCount(0);
+      setError("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível abrir o arquivo.");
+    }
+  }
+
+  async function clearPersonalPresentation() {
+    try {
+      await window.projectionApp.clearPersonalPresentation();
+      setPersonalPresentation(null);
+      setPersonalSlidePosition(1);
+      setPersonalSlideCount(0);
+      setError("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível limpar o arquivo selecionado.");
+    }
+  }
+
+  async function startPersonalProjection() {
+    if (!personalPresentation || !personalSlideCount || personalProjectionBlocked) {
+      if (personalProjectionBlocked) showToast("Há outra projeção ativa. Pressione Esc para voltar ao lobby.");
+      return;
+    }
+    try {
+      setState(await window.projectionApp.showPersonalSlide(personalPresentation.id, personalSlidePosition, personalSlideCount));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível projetar este slide.");
+    }
   }
 
   async function chooseSearchedSong(song: SongSummary) {
@@ -666,12 +729,13 @@ export function App() {
   }
 
   return (
-    <main className={`operator-app${libraryMode === "bible" ? " bible-mode" : ""}`}>
+    <main className={`operator-app${libraryMode === "bible" ? " bible-mode" : ""}${libraryMode === "personal" ? " personal-mode" : ""}`}>
       <header className="topbar">
         <div className="brand"><img className="brand-symbol" src={appIconUrl} alt="" aria-hidden="true" /><span className="brand-copy"><span className="brand-name">PROJEÇÃO<span className="brand-light"> IGREJA</span></span><small className="brand-version">v{packageInfo.version}</small></span></div>
         <nav className="top-nav" aria-label="Biblioteca">
-          <button className={`nav-item${libraryMode === "songs" ? " active" : ""}`} onClick={() => setLibraryMode("songs")}><span>♫</span> Louvores <span className="nav-count song-count-tag">{bootstrap?.songCount ?? "—"}</span></button>
-          <button className={`nav-item${libraryMode === "bible" ? " active" : ""}`} disabled={songProjectionActive} onClick={() => setLibraryMode("bible")}><span className="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.2C9.4 4.7 6.4 4.5 3 5.4v13c3.4-.9 6.4-.7 9 1m0-13.2c2.6-1.5 5.6-1.7 9-0.8v13c-3.4-.9-6.4-.7-9 1m0-13.2v13.2"/><path d="M6.3 8.4c1.1-.2 2.2-.1 3.2.2m5 0c1-.3 2.1-.4 3.2-.2"/></svg></span> Bíblia <span className="nav-count bible-count-tag">{bootstrap?.books.length ?? 66}</span>{songProjectionActive && <span className="nav-lock" title="Bíblia bloqueada enquanto um louvor está projetado">🔒</span>}</button>
+          <button className={`nav-item${libraryMode === "songs" ? " active" : ""}`} disabled={personalProjectionActive} onClick={() => setLibraryMode("songs")}><span>♫</span> Louvores <span className="nav-count song-count-tag">{bootstrap?.songCount ?? "—"}</span>{personalProjectionActive && <span className="nav-lock" title="Louvores bloqueados durante Estudos">🔒</span>}</button>
+          <button className={`nav-item${libraryMode === "bible" ? " active" : ""}`} disabled={songProjectionActive || personalProjectionActive} onClick={() => setLibraryMode("bible")}><span className="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.2C9.4 4.7 6.4 4.5 3 5.4v13c3.4-.9 6.4-.7 9 1m0-13.2c2.6-1.5 5.6-1.7 9-0.8v13c-3.4-.9-6.4-.7-9 1m0-13.2v13.2"/><path d="M6.3 8.4c1.1-.2 2.2-.1 3.2.2m5 0c1-.3 2.1-.4 3.2-.2"/></svg></span> Bíblia <span className="nav-count bible-count-tag">{bootstrap?.books.length ?? 66}</span>{(songProjectionActive || personalProjectionActive) && <span className="nav-lock" title="Bíblia bloqueada durante esta projeção">🔒</span>}</button>
+          <button className={`nav-item${libraryMode === "personal" ? " active" : ""}`} disabled={songProjectionActive || personalProjectionActive} onClick={() => setLibraryMode("personal")}><span className="nav-icon studies-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4.5h16v12H4zM9 20h6M12 16.5V20"/><path d="m10 8.2 5 2.3-5 2.3z"/></svg></span> Estudos{(songProjectionActive || personalProjectionActive) && <span className="nav-lock" title="Estudos bloqueados durante esta projeção">🔒</span>}</button>
           <div className="top-appearance-actions" aria-label="Personalização da projeção">
             <button className="background-button" title="Escolher o fundo usado nos louvores e na Bíblia projetados" onClick={() => setBackgroundModalOpen(true)}>Imagem de fundo</button>
             <button className="background-button" title="Escolher a fonte usada nos louvores e na Bíblia projetados" onClick={() => setFontModalOpen(true)}>Fontes</button>
@@ -723,8 +787,8 @@ export function App() {
 
         <section className={`library-panel${libraryMode === "bible" ? " bible-panel" : ""}`}>
           <div className="eyebrow">PAINEL DO OPERADOR</div>
-          <h1>{libraryMode === "songs" ? "Louvores" : "Bíblia"}</h1>
-          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : "Escolha livro, capítulo e versículo. Use ▶ ao lado do versículo para projetar."}</p>
+          <h1>{libraryMode === "songs" ? "Louvores" : libraryMode === "bible" ? "Bíblia" : "Estudos"}</h1>
+          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : libraryMode === "bible" ? "Escolha livro, capítulo e versículo. Use ▶ ao lado do versículo para projetar." : "Abra um PDF ou PPTX do computador, confira cada slide e projete quando estiver pronto."}</p>
           {libraryMode === "songs" ? <>
           <div className="search-area">
             <label className="search-box">
@@ -777,7 +841,7 @@ export function App() {
               )}
             </section>
           </div>
-          </> : <div className="bible-browser">
+          </> : libraryMode === "bible" ? <div className="bible-browser">
             <div className="bible-controls">
               <label className={`bible-filter-card${draftBookId !== selectedBookId ? " is-pending" : ""}`}><span>Livro {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><select disabled={bibleFiltersLocked} value={draftBookId} onChange={(event) => setDraftBookId(event.target.value)} onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
@@ -832,7 +896,23 @@ export function App() {
                 {!projectionLocked ? <button className="bible-verse-project" aria-label={`Projetar ${multiSelectionEnabled && selectedMultiVerses.length > 0 ? `${selectedMultiVerses.length} versículos selecionados` : `versículo ${verse.verse}`}`} title={multiSelectionEnabled && selectedMultiVerses.length > 0 ? `Projetar versículos ${[...selectedMultiVerses].sort((a, b) => a - b).join(", ")}` : `Projetar versículo ${verse.verse}`} onClick={(event) => { event.stopPropagation(); void projectBibleVerse(verse.verse); }}><span className="play-pulse">▶</span></button> : <span className="bible-verse-action-placeholder" aria-hidden="true" />}
               </article>)}
             </div>
-          </div>}
+          </div> : <PersonalSlidesPanel
+            presentation={personalPresentation}
+            slidePosition={personalSlidePosition}
+            slideCount={personalSlideCount}
+            projectionActive={personalProjectionActive}
+            otherProjectionActive={personalProjectionBlocked}
+            selectionBlocked={personalSelectionBlocked}
+            onChoose={() => void choosePersonalPresentation()}
+            onClear={() => void clearPersonalPresentation()}
+            onNavigate={(direction) => {
+              if (personalProjectionActive) void window.projectionApp.navigateLive(direction);
+              else setPersonalSlidePosition((position) => Math.max(1, Math.min(personalSlideCount || 1, position + direction)));
+            }}
+            onProject={() => void startPersonalProjection()}
+            onSlideCount={setPersonalSlideCount}
+            SlideRenderer={PersonalSlideRenderer}
+          />}
           {error && <p className="error-banner">{error}</p>}
         </section>
 
@@ -840,7 +920,7 @@ export function App() {
           <div className="panel-heading"><div><div className="eyebrow">SAÍDA</div><h2>Projeção ao vivo</h2></div></div>
           <div className="preview-frame">
             <ProjectionCanvas state={state} />
-            {projectionLocked && <div className="preview-lock-message"><span>🔒</span> {state.contentType === "song" ? "Louvor ativo · Bíblia em preparo" : bibleMultiProjection ? "Passagem múltipla ativa · Esc para liberar" : "Versículo ativo · duplo clique para trocar"}</div>}
+            {projectionLocked && <div className="preview-lock-message"><span>🔒</span> {state.contentType === "song" ? "Louvor ativo · Bíblia bloqueada" : state.contentType === "personal" ? "Estudos ativo · outras abas bloqueadas" : bibleMultiProjection ? "Passagem múltipla ativa · Esc para liberar" : "Versículo ativo · duplo clique para trocar"}</div>}
           </div>
           <div className="projection-status-card">
             <div className="background-status">

@@ -10,10 +10,12 @@ import { downloadAppUpdate, startAutoUpdate, type AppUpdateState } from "./updat
 
 type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
 type ProjectionFont = "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
+type PersonalPresentationFormat = "pdf" | "pptx";
+type SelectedPersonalPresentation = { id: string; name: string; format: PersonalPresentationFormat; path: string };
 
 type ProjectionState = {
   mode: "STANDBY" | "CONTENT";
-  contentType: "song" | "bible" | null;
+  contentType: "song" | "bible" | "personal" | null;
   text: string;
   songId: string | null;
   songNumber: number | null;
@@ -25,6 +27,9 @@ type ProjectionState = {
   bibleStartVerse: number | null;
   bibleEndVerse: number | null;
   bibleVerseNumbers: number[];
+  personalPresentationId: string | null;
+  personalPresentationName: string | null;
+  personalPresentationFormat: PersonalPresentationFormat | null;
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
@@ -42,10 +47,12 @@ let database: Database.Database | null = null;
 let syncClient: SyncClient | null = null;
 let appUpdateState: AppUpdateState = "idle";
 let appUpdateProgress: number | null = null;
+let selectedPersonalPresentation: SelectedPersonalPresentation | null = null;
 let projectionState: ProjectionState = {
   mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
   songTitle: null, slidePosition: null, slideCount: null,
   bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
+  personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null,
   backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionFont: "Segoe UI",
   songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
 };
@@ -258,6 +265,9 @@ function returnToStandby() {
     bibleStartVerse: null,
     bibleEndVerse: null,
     bibleVerseNumbers: [],
+    personalPresentationId: null,
+    personalPresentationName: null,
+    personalPresentationFormat: null,
   };
   broadcastProjection();
   syncClient?.applyPendingIfSafe();
@@ -289,12 +299,22 @@ function projectSongSlide(songId: string, slidePosition: number) {
     bibleStartVerse: null,
     bibleEndVerse: null,
     bibleVerseNumbers: [],
+    personalPresentationId: null,
+    personalPresentationName: null,
+    personalPresentationFormat: null,
   };
   broadcastProjection();
   return projectionState;
 }
 
 function navigateLiveSlide(direction: -1 | 1) {
+  if (projectionState.contentType === "personal" && projectionState.slidePosition && projectionState.slideCount) {
+    const nextPosition = Math.max(1, Math.min(projectionState.slideCount, projectionState.slidePosition + direction));
+    if (nextPosition === projectionState.slidePosition) return projectionState;
+    projectionState = { ...projectionState, slidePosition: nextPosition };
+    broadcastProjection();
+    return projectionState;
+  }
   if (projectionState.contentType === "bible" && projectionState.bibleBookId && projectionState.bibleChapter && projectionState.bibleVerseNumbers.length) {
     const count = database?.prepare(
       "SELECT count(*) AS count FROM bible_verses WHERE book_id=? AND chapter=?",
@@ -353,6 +373,9 @@ function projectBibleVerses(bookId: string, chapter: number, requestedVerses: nu
     bibleStartVerse: startVerse,
     bibleEndVerse: endVerse,
     bibleVerseNumbers: verseNumbers,
+    personalPresentationId: null,
+    personalPresentationName: null,
+    personalPresentationFormat: null,
   };
   broadcastProjection();
   return projectionState;
@@ -372,16 +395,25 @@ function normalizeSearch(value: string) {
 }
 
 function broadcastProjection() {
-  if (projectionWindow && !projectionWindow.isDestroyed()) {
-    projectionWindow.webContents.send("projection:state", projectionState);
-  }
-  if (operatorWindow && !operatorWindow.isDestroyed()) {
-    operatorWindow.webContents.send("projection:state", projectionState);
+  sendToWindow(projectionWindow, "projection:state", projectionState);
+  sendToWindow(operatorWindow, "projection:state", projectionState);
+}
+
+function sendToWindow(window: BrowserWindow | null, channel: string, payload?: unknown) {
+  if (!window || window.isDestroyed()) return;
+  const contents = window.webContents;
+  if (contents.isDestroyed() || contents.isCrashed() || contents.isLoadingMainFrame()) return;
+  try {
+    contents.send(channel, payload);
+  } catch (error) {
+    if (!window.isDestroyed() && !contents.isDestroyed() && !contents.isCrashed() && !contents.isLoadingMainFrame()) {
+      console.error(`Não foi possível enviar o evento ${channel} para a janela.`, error);
+    }
   }
 }
 
 function sendToOperator(channel: string, payload?: unknown) {
-  if (operatorWindow && !operatorWindow.isDestroyed()) operatorWindow.webContents.send(channel, payload);
+  sendToWindow(operatorWindow, channel, payload);
 }
 
 function currentSyncStatus(): SyncStatus & { appUpdate: AppUpdateState; appUpdateProgress: number | null } {
@@ -461,7 +493,7 @@ function createOperatorWindow() {
     event.preventDefault();
     if (closeConfirmationOpen || !operatorWindow) return;
     closeConfirmationOpen = true;
-    operatorWindow.webContents.send("app:requestCloseConfirmation");
+    sendToWindow(operatorWindow, "app:requestCloseConfirmation");
   });
   void loadWindow(operatorWindow, "operator").catch((error: unknown) => {
     reportWindowLoadError(error);
@@ -652,6 +684,76 @@ function registerIpc() {
     return currentSyncStatus();
   });
 
+  ipcMain.handle("personal:choose", async (event) => {
+    assertOperator(event);
+    const parentWindow = operatorWindow;
+    if (!parentWindow) throw new Error("Janela do operador indisponível.");
+    if (projectionState.mode === "CONTENT" && projectionState.contentType !== "bible") {
+      throw new Error("Volte ao lobby (Esc) antes de trocar o arquivo de Estudos.");
+    }
+    const result = await dialog.showOpenDialog(parentWindow, {
+      title: "Escolher arquivo para Estudos",
+      properties: ["openFile"],
+      filters: [{ name: "Apresentações", extensions: ["pdf", "pptx"] }],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+
+    const filePath = path.resolve(result.filePaths[0]);
+    const extension = path.extname(filePath).toLocaleLowerCase("en-US");
+    if (extension !== ".pdf" && extension !== ".pptx") throw new Error("Escolha um arquivo PDF ou PPTX.");
+    const details = await fs.promises.stat(filePath);
+    const maxFileBytes = 120 * 1024 * 1024;
+    if (!details.isFile() || details.size < 8 || details.size > maxFileBytes) {
+      throw new Error("O arquivo precisa ter até 120 MB para abrir no app.");
+    }
+    const fileHandle = await fs.promises.open(filePath, "r");
+    const signature = Buffer.alloc(1024);
+    let signatureLength: number;
+    try {
+      ({ bytesRead: signatureLength } = await fileHandle.read(signature, 0, signature.length, 0));
+    } finally {
+      await fileHandle.close();
+    }
+    const header = signature.subarray(0, signatureLength);
+    const isPdf = extension === ".pdf" && header.includes(Buffer.from("%PDF-"));
+    const isPptx = extension === ".pptx" && header[0] === 0x50 && header[1] === 0x4b;
+    if (!isPdf && !isPptx) throw new Error("O conteúdo não parece corresponder ao formato do arquivo.");
+
+    selectedPersonalPresentation = {
+      id: randomUUID(),
+      name: path.basename(filePath),
+      format: extension === ".pdf" ? "pdf" : "pptx",
+      path: filePath,
+    };
+    const { id, name, format } = selectedPersonalPresentation;
+    return { id, name, format };
+  });
+
+  ipcMain.handle("personal:clear", (event) => {
+    assertOperator(event);
+    if (projectionState.contentType === "personal") {
+      throw new Error("Encerre a projeção com Esc antes de limpar o arquivo selecionado.");
+    }
+    selectedPersonalPresentation = null;
+  });
+
+  ipcMain.handle("personal:read", async (event, id: unknown) => {
+    assertOperatorOrProjection(event);
+    const selected = selectedPersonalPresentation;
+    if (typeof id !== "string" || !selected || id !== selected.id) {
+      throw new Error("Este arquivo não está mais selecionado em Estudos.");
+    }
+    if (projectionState.contentType === "personal" && projectionState.personalPresentationId !== id) {
+      throw new Error("O arquivo selecionado é diferente do que está projetado.");
+    }
+    const details = await fs.promises.stat(selected.path);
+    if (!details.isFile() || details.size > 120 * 1024 * 1024) {
+      throw new Error("O arquivo não está mais disponível ou excede o limite de 120 MB.");
+    }
+    const bytes = await fs.promises.readFile(selected.path);
+    return { id: selected.id, name: selected.name, format: selected.format, bytes: new Uint8Array(bytes) };
+  });
+
   ipcMain.handle("projection:getState", (event) => {
     assertOperatorOrProjection(event);
     return projectionState;
@@ -683,6 +785,39 @@ function registerIpc() {
       throw new Error("Seleção de versículos inválida (máximo de 3 por slide)");
     }
     return projectBibleVerses(bookId, chapter, verses as number[]);
+  });
+
+  ipcMain.handle("projection:showPersonalSlide", (event, id: unknown, slidePosition: unknown, slideCount: unknown) => {
+    assertOperator(event);
+    const selected = selectedPersonalPresentation;
+    if (projectionState.mode === "CONTENT") throw new Error("Já existe uma projeção ativa. Pressione Esc para voltar ao lobby.");
+    if (typeof id !== "string" || !selected || id !== selected.id
+      || typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1
+      || typeof slideCount !== "number" || !Number.isInteger(slideCount) || slideCount < 1 || slideCount > 5000
+      || slidePosition > slideCount) {
+      throw new Error("Seleção de slide inválida.");
+    }
+    projectionState = {
+      ...projectionState,
+      mode: "CONTENT",
+      contentType: "personal",
+      text: "",
+      songId: null,
+      songNumber: null,
+      songTitle: null,
+      slidePosition,
+      slideCount,
+      bibleBookId: null,
+      bibleChapter: null,
+      bibleStartVerse: null,
+      bibleEndVerse: null,
+      bibleVerseNumbers: [],
+      personalPresentationId: selected.id,
+      personalPresentationName: selected.name,
+      personalPresentationFormat: selected.format,
+    };
+    broadcastProjection();
+    return projectionState;
   });
 
   ipcMain.handle("projection:navigate", (event, direction: unknown) => {
@@ -774,7 +909,7 @@ app.whenReady().then(async () => {
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
           ],
         },
       });
