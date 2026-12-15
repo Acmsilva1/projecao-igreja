@@ -8,11 +8,23 @@ button { color: inherit; }
 .topbar { height: 70px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; border-bottom: 1px solid #282c39; background: #12151df2; }
 .top-nav { display: flex; align-items: center; gap: 8px; margin-left: 45px; margin-right: auto; }
 .top-nav .nav-item { width: auto; height: 38px; }
+.top-appearance-actions { display: flex; align-items: center; gap: 6px; margin-left: 8px; padding-left: 12px; border-left: 1px solid #282c39; }
+.bible-mode .top-appearance-actions { border-color: #26372b; }
+.bible-mode .top-appearance-actions .background-button { border-color: #35473a; background: #18221a; }
 .brand { display: flex; align-items: center; gap: 11px; font: 800 14px 'Segoe UI', sans-serif; letter-spacing: .09em; color: #f1f1f5; }
-.brand-symbol { color: #a8a5ff; font-size: 25px; line-height: 1; }
+.brand-symbol { display: block; width: 30px; height: 30px; flex: 0 0 30px; border-radius: 7px; object-fit: contain; }
+.brand-copy { display: grid; gap: 3px; }
+.brand-name { white-space: nowrap; }
+.brand-version { color: #747a89; font-size: 9px; font-weight: 500; letter-spacing: .04em; line-height: 1; }
 .brand-light { font-weight: 500; color: #8b90a0; }
 .live-indicator { display: flex; align-items: center; gap: 9px; font-size: 10px; font-weight: 700; letter-spacing: .14em; color: #a4a9b8; }
 .live-dot,.connection-dot,.warning-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #7770ec; box-shadow: 0 0 12px #7770ec88; }
+.live-indicator.projecting { color: #a8e4bc; }
+.live-indicator.projecting .live-dot { background: #56d58c; box-shadow: 0 0 0 0 #56d58c88; animation: live-dot-pulse 1.8s ease-out infinite; }
+.live-indicator-emoji { font-size: 13px; line-height: 1; transform-origin: center; animation: live-emoji-pulse 1.8s ease-in-out infinite; }
+@keyframes live-dot-pulse { 0% { box-shadow: 0 0 0 0 #56d58c88; } 70%,100% { box-shadow: 0 0 0 7px #56d58c00; } }
+@keyframes live-emoji-pulse { 0%,100% { transform: translateY(0) scale(1); filter: brightness(1); } 50% { transform: translateY(-1px) scale(1.12); filter: brightness(1.15); } }
+@media (prefers-reduced-motion: reduce) { .live-indicator.projecting .live-dot, .live-indicator-emoji { animation: none; } }
 .workspace { flex: 1; display: grid; grid-template-columns: minmax(0, .9fr) repeat(2, minmax(0, 1.05fr)); min-height: 0; overflow: hidden; }
 .workspace.projection-locked .library-panel { pointer-events: none; opacity: .65; }
 .operator-toast { position: fixed; z-index: 20; top: 82px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); border: 1px solid #e6a95866; border-radius: 9px; padding: 11px 16px; background: #24232b; color: #f2e7d1; box-shadow: 0 8px 30px #0008; font-size: 12px; text-align: center; }
@@ -60,11 +72,16 @@ button { color: inherit; }
 .bible-queue-project:hover { border-color: #61c989; background: #244a32; }
 .song-queue-project { flex: 0 0 24px; width: 24px; height: 24px; border: 1px solid #514c8c; border-radius: 6px; background: #25223c; color: #c2bdff; font-size: 10px; cursor: pointer; }
 .song-queue-project:hover { border-color: #8b83ec; background: #332f5b; }
+.song-queue-project.is-locked { border-color: #e6a95877; background: #3a2e1c; color: #f0c16d; cursor: not-allowed; }
 .nav-item { width: 100%; height: 45px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: 8px; padding: 0 13px; background: transparent; color: #a9adba; text-align: left; font-size: 13px; }
 .nav-item span:first-child { width: 18px; color: #858b9b; font-size: 16px; text-align: center; }
+.nav-item .nav-icon { display: grid; flex: 0 0 18px; width: 18px; height: 18px; place-items: center; }
+.nav-icon svg { display: block; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .nav-item.active { color: #e8e7ff; background: #7770ec1e; }
 .nav-item.active span:first-child { color: #a7a1ff; }
 .nav-count { margin-left: auto; color: #747a89; font-size: 11px; }
+.nav-count.song-count-tag { min-width: 31px; border: 1px solid #edca5c55; border-radius: 999px; padding: 3px 8px; background: #d7ae3518; color: #f4d36e; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
+.nav-count.bible-count-tag { min-width: 31px; border: 1px solid #59ad7555; border-radius: 999px; padding: 3px 8px; background: #32614144; color: #9bd2a9; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
 .nav-lock { margin-left: 0; color: #e6a958; font-size: 11px; }
 .sidebar-bottom { flex-shrink: 0; display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 12px 8px 0; border-top: 1px solid #282c39; color: #7e8493; font-size: 8px; font-weight: 700; letter-spacing: .08em; }
 .connection-dot { width: 7px; height: 7px; background: #63c89b; box-shadow: 0 0 9px #63c89b66; }
@@ -91,14 +108,18 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .bible-controls input { font-variant-numeric: tabular-nums; }
 .bible-selection-tools { min-height: 38px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bible-selection-tools span { color: #9298a8; font-size: 10px; }
+.bible-selection-tools .bible-multi-guidance { border: 1px solid #49ad6d77; border-radius: 7px; padding: 7px 11px; background: #1d3929; color: #c6f0d1; font-size: 10px; font-weight: 650; box-shadow: inset 0 1px #ffffff08; }
+.bible-multi-guidance strong { color: #8fdfa6; font-weight: 700; }
 .bible-selection-tools button { border: 1px solid #393e4c; border-radius: 6px; padding: 7px 10px; background: #1b1e28; color: #c3c6d1; font-size: 10px; cursor: pointer; }
 .bible-selection-tools button.selected { border-color: #7770ec; background: #7770ec2b; color: #e8e7ff; }
 .bible-selection-tools button:disabled { opacity: .45; cursor: not-allowed; }
 .bible-verse-list { min-height: 0; flex: 1; overflow: auto; display: grid; align-content: start; gap: 7px; border: 1px solid #2d3240; border-radius: 9px; padding: 10px; background: #141720a8; }
-.bible-verse { display: grid; grid-template-columns: 25px minmax(0, 1fr) 34px; align-items: start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 9px; background: #191c26; cursor: pointer; }
+.bible-verse { display: grid; grid-template-columns: 25px minmax(0, 1fr) 20px 34px; align-items: start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 9px; background: #191c26; cursor: pointer; }
 .bible-verse.selected { border-color: #7770ec; background: #7770ec12; }
 .bible-verse-number { padding-top: 1px; color: #aaa5ff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .bible-verse p { margin: 0; color: #e2e4ec; font-size: 11px; line-height: 1.5; }
+.bible-verse-checkbox { width: 16px; height: 16px; justify-self: center; margin: 2px 0 0; accent-color: #5ac47d; cursor: pointer; }
+.bible-verse-select-placeholder { width: 20px; height: 1px; }
 .bible-verse-project { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid #3b9b5f; border-radius: 7px; background: #1b3324; color: #a9e9bc; font-size: 11px; cursor: pointer; }
 .bible-verse-project:hover { border-color: #70d391; background: #254c32; }
 .bible-verse-action-placeholder { width: 32px; height: 32px; }
@@ -221,14 +242,25 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .screen-icon { color: #8b90a0; font-size: 18px; }
 .preview-frame { position: relative; width: 100%; aspect-ratio: 16/9; overflow: hidden; margin-top: 20px; border: 1px solid #2d3240; border-radius: 9px; background: #050609; container-type: size; }
 .preview-lock-message { position: absolute; z-index: 2; top: 8px; left: 8px; display: flex; align-items: center; gap: 6px; border: 1px solid #e6a95866; border-radius: 6px; padding: 5px 8px; background: #11151ddd; color: #f1dfbd; font-size: clamp(7px, 1.05cqw, 10px); box-shadow: 0 2px 10px #0007; }
-.display-status { min-height: 42px; display: flex; align-items: center; gap: 9px; color: #9da3b0; font-size: 11px; }
-.background-status { margin: -2px 0 10px 16px; color: #777d8b; font-size: 9px; }
+.projection-status-card { display: grid; gap: 8px; margin-top: 10px; border: 1px solid #292e3a; border-radius: 9px; padding: 10px 12px; background: #171b24; }
+.display-status { min-height: 22px; display: flex; align-items: center; gap: 9px; color: #aeb4c3; font-size: 10px; }
+.background-status { display: grid; gap: 4px; margin: 0; border-top: 1px solid #292e3a; padding-top: 8px; color: #858b9a; font-size: 9px; line-height: 1.4; }
+.projection-controls { display: grid; justify-items: center; gap: 8px; margin-top: 14px; }
 .warning-dot { width: 7px; height: 7px; background: #e6a958; box-shadow: 0 0 8px #e6a95866; }
-.standby-button { display: flex; align-items: center; justify-content: space-between; border-radius: 7px; padding: 11px 12px; font-size: 11px; }
-.standby-button { border: 1px solid #363b49; background: #1b1e28; }
-.keyboard-hint { margin: 8px 0 0; color: #777d8b; text-align: center; font-size: 9px; }
+.standby-button { display: grid; place-items: center; align-self: center; min-width: 156px; min-height: 40px; margin: 0 auto; border: 1px solid #d9b747; border-radius: 8px; padding: 0 16px; background: #322b17; color: #f4d368; font-size: 11px; font-weight: 650; letter-spacing: .03em; line-height: 1; cursor: pointer; box-shadow: 0 0 10px #e3bd4b22; transition: background .16s ease, transform .16s ease; }
+.standby-button:hover:not(:disabled) { background: #493d1c; transform: scale(1.03); }
+.standby-button:disabled { opacity: .5; cursor: not-allowed; box-shadow: none; }
+.standby-button.projecting { animation: standby-pulse 1.7s ease-out infinite; }
+@keyframes standby-pulse { 0% { box-shadow: 0 0 0 0 #edc84c88, 0 0 10px #edc84c33; } 70%,100% { box-shadow: 0 0 0 8px #edc84c00, 0 0 15px #edc84c44; } }
+@media (prefers-reduced-motion: reduce) { .standby-button.projecting { animation: none; } }
+.keyboard-hint { margin: 0; color: #858b9a; text-align: center; font-size: 9px; }
+.keyboard-hint-static { color: #c8c078; font-weight: 600; }
+.keyboard-hint .keyboard-arrow { display: inline-grid; min-width: 20px; height: 19px; place-items: center; margin: 0 2px; border: 1px solid #d9b74766; border-radius: 5px; padding: 0 4px; background: #322b17; color: #f4d368; font-size: 12px; font-weight: 700; line-height: 1; box-shadow: inset 0 1px #ffffff12, 0 2px 4px #0004; }
 .privacy-note { margin: auto 0 0; padding-top: 22px; color: #717787; text-align: center; font-size: 8px; font-weight: 700; letter-spacing: .1em; }
 .statusbar { min-height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 0 24px; border-top: 1px solid #282c39; color: #858b99; font-size: 10px; }
+.status-metric-tag { display: inline-flex; align-items: center; min-height: 23px; border: 1px solid; border-radius: 999px; padding: 3px 9px; font-size: 9px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bible-metric-tag { border-color: #59ad7544; background: #25423155; color: #a8d9b4; }
+.song-metric-tag { border-color: #e7c35744; background: #443a1c66; color: #ead27b; }
 .error-banner { margin-top: 24px; border: 1px solid #8d4d59; border-radius: 7px; padding: 12px; color: #ffb7c0; font-size: 12px; }
 .projection-screen { width: 100vw; height: 100vh; overflow: hidden; padding: 0; background: #050609; container-type: size; }
 .projection-canvas { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 5% 8% 7%; background-color: #074875; background-position: center; background-repeat: no-repeat; background-size: cover; color: #fff; text-align: center; }

@@ -205,7 +205,7 @@ export class SyncClient {
   }
 
   private readSeedVersion() {
-    if (!fs.existsSync(this.options.seedDbPath)) return 0;
+    if (!this.options.seedDbPath || !fs.existsSync(this.options.seedDbPath)) return 0;
     const seed = this.options.openDatabase(this.options.seedDbPath);
     try { return readDataVersion(seed); } finally { seed.close(); }
   }

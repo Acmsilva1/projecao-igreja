@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, screen, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session } from "electron";
 import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
@@ -551,6 +551,18 @@ function registerIpc() {
         "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count FROM songs s JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT 1000",
       ).all();
     }
+    if (/^\d+$/.test(query)) {
+      const numericPrefixMatches = database.prepare(
+        `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
+         FROM songs s JOIN song_slides sl ON sl.song_id=s.id
+         WHERE s.number IS NOT NULL
+           AND (CAST(s.number AS TEXT) LIKE ? ESCAPE '\\' OR printf('%02d',s.number) LIKE ? ESCAPE '\\')
+         GROUP BY s.id
+         ORDER BY CASE WHEN s.number = ? THEN 0 ELSE 1 END, s.number
+         LIMIT 8`,
+      ).all(`${query}%`, `${query}%`, exactNumber);
+      return numericPrefixMatches;
+    }
     const titleConditions = tokens.map(() => "s.normalized_title LIKE ? ESCAPE '\\'").join(" AND ");
     const titleMatches = database.prepare(
       `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
@@ -755,6 +767,7 @@ function registerIpc() {
 }
 
 app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null);
   if (!devServerUrl) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({

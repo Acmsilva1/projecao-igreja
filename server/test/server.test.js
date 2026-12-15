@@ -16,11 +16,13 @@ let server;
 let db;
 let base;
 let tmpDir;
+let initialDataVersion;
 
 before(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "projecao-server-"));
   const config = loadConfig({ ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: "x".repeat(40), DATA_DIR: tmpDir, PORT: "0", LOGIN_MAX_ATTEMPTS: "3" });
   ({ db } = openDatabase(config));
+  initialDataVersion = Number(db.prepare("SELECT value FROM app_metadata WHERE key='data_version'").get().value);
   server = createApp({ config, db, snapshots: createSnapshotService(db, config.cacheDir) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -40,10 +42,10 @@ async function login(password = PASSWORD, ip) {
   });
 }
 
-test("semeia o banco e expõe a versão 1", async () => {
+test("semeia o banco e expõe a versão inicial", async () => {
   const response = await fetch(`${base}/api/sync/version`);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).version, 1);
+  assert.equal((await response.json()).version, initialDataVersion);
   assert.equal((await fetch(`${base}/healthz`)).status, 200);
 });
 
@@ -67,7 +69,7 @@ test("edição pelo painel e pela API incrementa a versão e entra no snapshot",
     body: JSON.stringify({ number: 1, title: "O SANGUE DE JESUS TEM PODER (EDITADO)", stanzas: current.song.stanzas }),
   });
   assert.equal(put.status, 200);
-  assert.equal((await put.json()).version, 2);
+  assert.equal((await put.json()).version, initialDataVersion + 1);
 
   const form = new URLSearchParams({ number: "999", title: "Louvor de teste", stanzas: "Primeira estrofe\nlinha 2\n\nlinha 3\n---\nSegunda estrofe" });
   const created = await fetch(`${base}/admin/songs`, {
@@ -78,7 +80,7 @@ test("edição pelo painel e pela API incrementa a versão e entra no snapshot",
   assert.equal(created.status, 303);
   const song999 = await (await fetch(`${base}/api/songs/999`, { headers: { cookie } })).json();
   assert.deepEqual(song999.song.stanzas, ["Primeira estrofe\nlinha 2\n\nlinha 3", "Segunda estrofe"]);
-  assert.equal(song999.version, 3);
+  assert.equal(song999.version, initialDataVersion + 2);
 
   const crossSite = await fetch(`${base}/admin/songs/999/delete`, {
     method: "POST", redirect: "manual", headers: { cookie, Origin: "https://malicioso.example" },
@@ -87,7 +89,7 @@ test("edição pelo painel e pela API incrementa a versão e entra no snapshot",
 
   const snapshot = await fetch(`${base}/api/sync/snapshot`);
   assert.equal(snapshot.status, 200);
-  assert.equal(snapshot.headers.get("x-data-version"), "3");
+  assert.equal(snapshot.headers.get("x-data-version"), String(initialDataVersion + 2));
   const file = path.join(tmpDir, "snap.sqlite");
   fs.writeFileSync(file, zlib.gunzipSync(Buffer.from(await snapshot.arrayBuffer())));
   const copy = new DatabaseSync(file, { readOnly: true });

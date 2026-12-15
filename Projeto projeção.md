@@ -1,5 +1,7 @@
 # Projeto — Sistema de projeção para igreja
 
+> Concepção inicial de produto. A implementação evoluiu com decisões confirmadas durante o uso e já diverge de algumas propostas abaixo. Use [README.md](README.md) como arquitetura e comportamento atuais, [docs/MANUAL-OPERACAO.md](docs/MANUAL-OPERACAO.md) como instrução de uso e [CHECKPOINT-PLANO.md](CHECKPOINT-PLANO.md) para pendências. Em particular, a multisseleção bíblica agora seleciona até três versículos individuais (não necessariamente consecutivos); temas de fonte/fundo são compartilhados; fila, buscas e bloqueios seguem a regra assimétrica documentada.
+
 ## 1. Objetivo
 Desenvolver um aplicativo desktop Windows, inspirado no fluxo operacional do Holyrics, com interface moderna, funcionamento integralmente offline e banco SQLite local. Priorizar louvores e Bíblia, sem reproduzir funcionalidades desnecessárias do Holyrics. O PowerPoint será fonte de importação, não dependência de execução.
 

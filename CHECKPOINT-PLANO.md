@@ -1,7 +1,9 @@
 # Checkpoint — Projeção Igreja
 
-Data: 14/12/2026  
-Estado: preparação de dados concluída; scaffold do app e catálogo de louvores iniciados. Ainda não há pacote portátil de distribuição.
+Data: 15/12/2026
+Estado: app desktop operacional em desenvolvimento local; release de trabalho 1.0.1 sendo preparada. Base local e sincronização v4 existentes. Não declarar publicação concluída até confirmar push, release e health check da VPS.
+
+> Para o estado funcional e instruções atualizadas, consulte [README.md](README.md) e [Manual de operação](docs/MANUAL-OPERACAO.md). As seções históricas abaixo registram a origem e a validação das fontes; as etapas de MVP já concluídas não são pendências atuais.
 
 ## Objetivo
 Aplicativo desktop Windows, offline, para operar louvores e Bíblia em uma janela de operador e projetar em uma janela separada. O SQLite-semente acompanha o app; no primeiro uso, é copiado para o diretório de dados do usuário antes de qualquer gravação.
@@ -24,21 +26,25 @@ A coletânea é oficial e já define a estrutura de projeção. Cada número/tí
 - `scripts/prepare_database.py` valida as fontes, reconstrói o banco temporário e só substitui a base existente com `--force`, depois das verificações.
 - O app copia a base para `app.getPath('userData')`; não grava na pasta de instalação.
 
-## App iniciado
+## Estado atual do app
 
 - Electron + React + TypeScript; processo principal controla SQLite, estado ao vivo, IPC e janelas. O renderer não acessa Node ou SQLite diretamente.
 - Preload tipado, `contextIsolation=true`, `sandbox=true`, `nodeIntegration=false`; novas janelas e navegação externa bloqueadas; CSP no app empacotado.
-- Operador consulta e busca louvores por número, título e texto, seleciona louvor/estrofe e projeta explicitamente. O título do louvor acompanha cada estrofe projetada. Setas ←/→ avançam/retornam a estrofe ao vivo; Esc retorna a projeção ao standby sem fechar a janela. Setas não são capturadas em campos de texto.
+- Operador consulta louvores por número/título/trecho. Busca numérica usa prefixo do número oficial, prioriza o número exato e limita a oito sugestões; não usa dígitos do título como correspondência numérica. O título acompanha as estrofes projetadas.
+- Lista de reprodução ordena louvores. Play inicia pela estrofe 1; quando louvor está ao vivo, biblioteca/fila/busca ficam bloqueadas. Setas ←/→ avançam ou retornam; Esc retorna ao lobby.
+- Bíblia possui filtros por livro/capítulo/versículo, seleção individual por play e multisseleção de até três versículos distintos. Multisseleção projeta seleção estática; setas não alteram esse conteúdo.
+- Exclusão mútua de projeção: somente louvor ou Bíblia pode estar ao vivo. Durante Bíblia ao vivo, louvores podem ser preparados, mas o play é bloqueado; durante louvor ao vivo, Bíblia e preparação são bloqueadas.
+- Tema de fundo e fonte são selecionados no cabeçalho e aplicam-se aos dois tipos de slide. Standby usa papel de parede do Windows sem texto sobreposto; janela auxiliar somente em monitor externo.
+- Sync de dados e atualização do executável são fluxos separados. Dados atualizados por snapshot validado e troca em standby; app NSIS baixa update com barra visível e só fecha/instala depois da confirmação e conclusão do download. Executável portátil não se autoatualiza.
 - Janela de projeção é criada em monitor não principal; sem segundo monitor, não cobre o operador. A UI mostra status dos monitores e saída ao vivo. Sem imagem personalizada, o app lê o papel de parede do Windows pela configuração local e usa o cache transcoded como fallback. Uma imagem PNG/JPG/WEBP escolhida pelo operador prevalece, é copiada para `userData/assets`, salva no SQLite e reaplicada automaticamente.
-- `npm install` gerou `package-lock.json`; `npm run build` passou após o catálogo e a interface de louvores.
+- Versão documentada para esta publicação: 1.0.1. `npm test` (8 testes de servidor + 4 de sincronização), `npm run build` e verificação SQL direta da busca numérica foram aprovados localmente antes da preparação final do pacote.
 - Correções de operação pedidas pelo usuário: atalhos Esc/setas, título persistente por estrofe, fundo padrão automático do Windows e opção de imagem local persistida. `node --check scripts/dev.mjs` e `npm run build` passaram; o uso de teclado e imagem ainda precisa ser conferido visualmente no culto/teste com projetor.
 - `npm audit --omit=dev`: nenhuma vulnerabilidade em dependências de runtime. Audit completo reporta 11 moderadas e 1 alta em ferramentas de build/empacotamento, incluindo `tar` transitivo do `electron-builder`; zero críticas. Não executar empacotamento antes de revisar esta árvore de dependências.
 - O Vite em porta aleatória foi verificado em `127.0.0.1:52747` e respondeu HTTP 200. A execução compilada via `npm run start` carrega a interface por `file://`; o fluxo de teste é `npm run dev` com porta efêmera. A inicialização Electron via ferramenta de execução deste ambiente foi bloqueada pelo ACL/AppContainer do Windows; o sandbox foi mantido e a ACE temporária foi removida. Não houve QA visual nem teste físico de monitores; o executável portátil ainda não foi empacotado.
 
 ## Próximas etapas
 
-1. Revisar busca e projeção de louvores no app, incluindo acentos, repetição/ordem de estrofes e seleção que não altera o conteúdo ao vivo antes de Projetar.
-2. Implementar modal e tela de leitura da Bíblia, com multisseleção de 1–3 versículos.
-3. Implementar seleção de monitor, hotplug, standby configurável, temas e autoajuste de fonte.
-4. Confirmar tradução/licenças, revisar recursos de mídia não usados e testar em Windows com dois monitores.
-5. Empacotar o portátil após a revisão de segurança do builder e dos direitos dos dados.
+1. Fazer testes visuais em computador Windows com monitor auxiliar real e conferir hotplug/HDMI.
+2. Revisar licenças de redistribuição das fontes de Bíblia e coletânea antes da entrega pública.
+3. Evoluir regressões visuais/E2E para os fluxos de busca, bloqueios, multisseleção e atualização; testes automatizados atuais cobrem serviço e sincronização.
+4. Validar download/instalação da versão 1.0.1 em uma instalação NSIS limpa e confirmar update servido pela VPS.

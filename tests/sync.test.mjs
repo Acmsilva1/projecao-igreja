@@ -26,6 +26,7 @@ let mainDb;
 let canApply = false;
 let replaced = 0;
 let client;
+let remoteVersion;
 
 const songTitle = (number) => mainDb.prepare("SELECT title FROM songs WHERE number=?").get(number).title;
 
@@ -33,6 +34,7 @@ before(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "projecao-sync-"));
   const config = loadConfig({ ADMIN_PASSWORD: PASSWORD, SESSION_SECRET: "y".repeat(40), DATA_DIR: path.join(tmpDir, "server") });
   ({ db: serverDb } = openDatabase(config));
+  remoteVersion = Number(serverDb.prepare("SELECT value FROM app_metadata WHERE key='data_version'").get().value);
   server = createApp({ config, db: serverDb, snapshots: createSnapshotService(serverDb, config.cacheDir) });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -41,6 +43,7 @@ before(async () => {
   localPath = path.join(tmpDir, "local", "projecao.sqlite");
   fs.copyFileSync(path.join(root, "data", "projecao.sqlite"), localPath);
   mainDb = new Database(localPath);
+  mainDb.prepare("UPDATE app_metadata SET value='0' WHERE key='data_version'").run();
   mainDb.prepare("INSERT INTO settings(key,value_json) VALUES('projection_background',?)").run(JSON.stringify("assets/fundo.png"));
 
   client = new SyncClient({
@@ -71,7 +74,7 @@ test("baixa o snapshot, mas só troca o banco quando a projeção está em stand
   assert.equal(readDataVersion(mainDb), 0, "banco local intacto durante a projeção");
   canApply = true;
   assert.equal(client.applyPendingIfSafe(), true);
-  assert.equal(readDataVersion(mainDb), 1);
+  assert.equal(readDataVersion(mainDb), remoteVersion);
   assert.equal(client.getStatus().state, "updated");
   assert.ok(client.getStatus().lastSyncAt);
   assert.equal(replaced, 1);
@@ -89,12 +92,12 @@ test("edição no servidor chega ao banco local na próxima sincronização", as
     method: "PUT", headers: { cookie, "Content-Type": "application/json" },
     body: JSON.stringify({ number: 1, title: "O SANGUE DE JESUS TEM PODER (SYNC)", stanzas: [...song.stanzas, "ESTROFE NOVA"] }),
   });
-  assert.equal((await put.json()).version, 2);
+  assert.equal((await put.json()).version, remoteVersion + 1);
   const started = Date.now();
   await client.syncNow();
-  console.log(`sync v1→v2 aplicado em ${Date.now() - started} ms`);
+  console.log(`sync v${remoteVersion}→v${remoteVersion + 1} aplicado em ${Date.now() - started} ms`);
   assert.equal(client.getStatus().state, "updated");
-  assert.equal(readDataVersion(mainDb), 2);
+  assert.equal(readDataVersion(mainDb), remoteVersion + 1);
   assert.equal(songTitle(1), "O SANGUE DE JESUS TEM PODER (SYNC)");
   const slides = mainDb.prepare("SELECT count(*) AS c FROM song_slides WHERE song_id='collection-2027:001'").get().c;
   assert.equal(slides, song.stanzas.length + 1);
@@ -121,7 +124,7 @@ test("snapshot corrompido é descartado e o banco local continua", async () => {
   fake.close();
   assert.equal(corruptClient.getStatus().state, "offline");
   assert.equal(corruptClient.getStatus().lastSyncAt, lastSyncAt);
-  assert.equal(readDataVersion(mainDb), 2);
+  assert.equal(readDataVersion(mainDb), remoteVersion + 1);
   assert.equal(fs.existsSync(`${localPath}.download.tmp`), false);
 });
 

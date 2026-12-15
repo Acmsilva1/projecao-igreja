@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import packageInfo from "../../package.json";
+import appIconUrl from "../../build/icon.png";
 
 type Bootstrap = Awaited<ReturnType<typeof window.projectionApp.bootstrap>>;
 
@@ -105,7 +107,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
         <div className="song-end-rule" />
       </div>}
       {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
-    </> : <div className="standby-mark">PROJEÇÃO EM ESPERA</div>}
+    </> : null}
   </div>;
 }
 
@@ -205,8 +207,8 @@ export function App() {
   const [bibleChapter, setBibleChapter] = useState<BibleChapter | null>(null);
   const [selectedVerse, setSelectedVerse] = useState(1);
   const [draftVerse, setDraftVerse] = useState("1");
-  const [selectedVerseCount, setSelectedVerseCount] = useState<1 | 2 | 3>(1);
   const [multiSelectionEnabled, setMultiSelectionEnabled] = useState(false);
+  const [selectedMultiVerses, setSelectedMultiVerses] = useState<number[]>([]);
   const [error, setError] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
@@ -296,8 +298,8 @@ export function App() {
     setSelectedVerse(state.bibleStartVerse);
     setDraftVerse(String(state.bibleStartVerse));
     const count = Math.max(1, Math.min(3, state.bibleVerseNumbers.length)) as 1 | 2 | 3;
-    setSelectedVerseCount(count);
     setMultiSelectionEnabled(count > 1);
+    setSelectedMultiVerses(state.bibleVerseNumbers);
   }, [projectionView, state.mode, state.contentType, state.bibleBookId, state.bibleChapter, state.bibleStartVerse, state.bibleVerseNumbers.join(","), selectedBookId, chapterNumber]);
 
   useEffect(() => {
@@ -321,8 +323,8 @@ export function App() {
           setBibleChapter(data);
           setSelectedVerse(1);
           setDraftVerse("1");
-          setSelectedVerseCount(1);
           setMultiSelectionEnabled(false);
+          setSelectedMultiVerses([]);
           setError("");
         }
       })
@@ -351,7 +353,7 @@ export function App() {
     if (projectionView || libraryMode !== "bible" || !bibleChapter) return;
     bibleVerseListRef.current?.querySelector<HTMLElement>(`[data-verse="${selectedVerse}"]`)
       ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  }, [projectionView, libraryMode, bibleChapter?.book.id, bibleChapter?.chapter, selectedVerse, selectedVerseCount]);
+  }, [projectionView, libraryMode, bibleChapter?.book.id, bibleChapter?.chapter, selectedVerse]);
 
   const firstSyncIncomplete = !projectionView && !syncStatus?.lastSyncAt;
   const dataUpdateAvailable = Boolean(syncStatus?.availableVersion && syncStatus.availableVersion > syncStatus.dataVersion);
@@ -361,9 +363,12 @@ export function App() {
   const showAppUpdateNotice = appUpdateState !== "idle";
   const closeFlowHasAppUpdate = appUpdateState !== "idle";
   const projectionLocked = !projectionView && state.mode === "CONTENT";
-  const songScreenLocked = projectionLocked && libraryMode === "songs";
+  const songProjectionActive = projectionLocked && state.contentType === "song";
+  const songProjectionBlockedByBible = projectionLocked && state.contentType === "bible";
+  const songScreenLocked = songProjectionActive && libraryMode === "songs";
   const bibleSingleProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length === 1;
   const bibleMultiProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length > 1;
+  const bibleMultiSelectionStatic = (libraryMode === "bible" && multiSelectionEnabled) || bibleMultiProjection;
   const bibleFiltersLocked = projectionLocked && state.contentType === "bible";
   const operatorPanelLocked = songScreenLocked || (libraryMode === "bible" && bibleMultiProjection);
   const selectedSlideIndex = selectedSong
@@ -446,6 +451,12 @@ export function App() {
         void window.projectionApp.standby();
         return;
       }
+      if (bibleMultiSelectionStatic && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+        const target = event.target;
+        if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
+        event.preventDefault();
+        return;
+      }
       if (state.mode === "CONTENT" && event.key === "ArrowRight") {
         event.preventDefault();
         moveStanza(1);
@@ -470,7 +481,7 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [selectedSong, selectedPosition, state.mode, state.contentType, state.songId, backgroundModalOpen, fontModalOpen, closeConfirmationOpen]);
+  }, [selectedSong, selectedPosition, state.mode, state.contentType, state.songId, state.bibleVerseNumbers.join(","), libraryMode, multiSelectionEnabled, bibleMultiSelectionStatic, backgroundModalOpen, fontModalOpen, closeConfirmationOpen]);
 
   async function selectSong(id: string) {
     try {
@@ -516,11 +527,11 @@ export function App() {
         : "Uma passagem múltipla está projetada. Pressione Esc para voltar ao lobby.");
       return;
     }
-    const count = canReplaceSingleLiveVerse ? 1 : multiSelectionEnabled ? selectedVerseCount : 1;
-    if (startVerse + count - 1 > bibleChapter.verses.length) return;
-    const verses = Array.from({ length: count }, (_, index) => startVerse + index);
-    chooseBibleVerse(startVerse);
-    setSelectedVerseCount(count as 1 | 2 | 3);
+    const verses = multiSelectionEnabled && !canReplaceSingleLiveVerse && selectedMultiVerses.length > 0
+      ? [...selectedMultiVerses].sort((a, b) => a - b)
+      : [startVerse];
+    if (verses.some((verse) => verse < 1 || verse > bibleChapter.verses.length)) return;
+    chooseBibleVerse(verses[0]);
     if (canReplaceSingleLiveVerse) setMultiSelectionEnabled(false);
     try {
       await window.projectionApp.showBibleVerses(bibleChapter.book.id, bibleChapter.chapter, verses);
@@ -581,9 +592,20 @@ export function App() {
   function chooseBibleVerse(verse: number) {
     setSelectedVerse(verse);
     setDraftVerse(String(verse));
-    if (bibleChapter && verse + selectedVerseCount - 1 > bibleChapter.verses.length) {
-      setSelectedVerseCount(1);
+  }
+
+  function toggleMultiVerse(verse: number) {
+    setSelectedVerse(verse);
+    setDraftVerse(String(verse));
+    if (selectedMultiVerses.includes(verse)) {
+      setSelectedMultiVerses(selectedMultiVerses.filter((item) => item !== verse));
+      return;
     }
+    if (selectedMultiVerses.length >= 3) {
+      showToast("O limite é 3 versículos. Desmarque um para trocar.");
+      return;
+    }
+    setSelectedMultiVerses([...selectedMultiVerses, verse]);
   }
 
   async function selectSlideBackground(source: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows") {
@@ -646,13 +668,17 @@ export function App() {
   return (
     <main className={`operator-app${libraryMode === "bible" ? " bible-mode" : ""}`}>
       <header className="topbar">
-        <div className="brand"><span className="brand-symbol">✳</span><span>PROJEÇÃO<span className="brand-light"> IGREJA</span></span></div>
+        <div className="brand"><img className="brand-symbol" src={appIconUrl} alt="" aria-hidden="true" /><span className="brand-copy"><span className="brand-name">PROJEÇÃO<span className="brand-light"> IGREJA</span></span><small className="brand-version">v{packageInfo.version}</small></span></div>
         <nav className="top-nav" aria-label="Biblioteca">
-          <button className={`nav-item${libraryMode === "songs" ? " active" : ""}`} disabled={projectionLocked} onClick={() => setLibraryMode("songs")}><span>♫</span> Louvores <span className="nav-count">{bootstrap?.songCount ?? "—"}</span>{projectionLocked && <span className="nav-lock">🔒</span>}</button>
-          <button className={`nav-item${libraryMode === "bible" ? " active" : ""}`} onClick={() => setLibraryMode("bible")}><span>▤</span> Bíblia <span className="nav-count">{bootstrap?.books.length ?? 66}</span></button>
+          <button className={`nav-item${libraryMode === "songs" ? " active" : ""}`} onClick={() => setLibraryMode("songs")}><span>♫</span> Louvores <span className="nav-count song-count-tag">{bootstrap?.songCount ?? "—"}</span></button>
+          <button className={`nav-item${libraryMode === "bible" ? " active" : ""}`} disabled={songProjectionActive} onClick={() => setLibraryMode("bible")}><span className="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.2C9.4 4.7 6.4 4.5 3 5.4v13c3.4-.9 6.4-.7 9 1m0-13.2c2.6-1.5 5.6-1.7 9-0.8v13c-3.4-.9-6.4-.7-9 1m0-13.2v13.2"/><path d="M6.3 8.4c1.1-.2 2.2-.1 3.2.2m5 0c1-.3 2.1-.4 3.2-.2"/></svg></span> Bíblia <span className="nav-count bible-count-tag">{bootstrap?.books.length ?? 66}</span>{songProjectionActive && <span className="nav-lock" title="Bíblia bloqueada enquanto um louvor está projetado">🔒</span>}</button>
+          <div className="top-appearance-actions" aria-label="Personalização da projeção">
+            <button className="background-button" title="Escolher o fundo usado nos louvores e na Bíblia projetados" onClick={() => setBackgroundModalOpen(true)}>Imagem de fundo</button>
+            <button className="background-button" title="Escolher a fonte usada nos louvores e na Bíblia projetados" onClick={() => setFontModalOpen(true)}>Fontes</button>
+          </div>
         </nav>
         <div className="topbar-status">
-          <div className="live-indicator"><span className="live-dot" />{state.text ? "CONTEÚDO AO VIVO" : "EM ESPERA"}</div>
+          <div className={`live-indicator${state.mode === "CONTENT" ? " projecting" : ""}`} aria-live="polite"><span className="live-dot" />{state.mode === "CONTENT" && <span className="live-indicator-emoji" aria-hidden="true">📽️</span>}{state.mode === "CONTENT" ? "CONTEÚDO AO VIVO" : "EM ESPERA"}</div>
         </div>
       </header>
       {toastMessage && <div className="operator-toast" role="status">{toastMessage}</div>}
@@ -681,13 +707,13 @@ export function App() {
       <div className={`workspace${operatorPanelLocked ? " projection-locked" : ""}`}>
         <aside className="sidebar">
           {libraryMode === "songs" && <>
-          <div className="playlist-heading"><div><p className="section-label">SEQUÊNCIA</p><h2>Lista de reprodução</h2></div><span className="playlist-heading-trailing">{songScreenLocked && <span className="lock-indicator" title="Lista de louvores bloqueada durante a projeção">🔒</span>}<button className="playlist-clear" disabled={playlist.length === 0 || projectionLocked} onClick={clearPlaylist} title={projectionLocked ? "Volte ao lobby para alterar a lista" : "Apagar todos os louvores da lista"}>Limpar</button><span className="playlist-count">{playlist.length}</span></span></div>
+          <div className="playlist-heading"><div><p className="section-label">SEQUÊNCIA</p><h2>Lista de reprodução</h2></div><span className="playlist-heading-trailing">{songScreenLocked && <span className="lock-indicator" title="Lista de louvores bloqueada durante a projeção">🔒</span>}<button className="playlist-clear" disabled={playlist.length === 0 || songScreenLocked} onClick={clearPlaylist} title={songScreenLocked ? "Volte ao lobby para alterar a lista" : "Apagar todos os louvores da lista"}>Limpar</button><span className="playlist-count">{playlist.length}</span></span></div>
           <div className="playlist-list" aria-label="Lista de reprodução">
-              {playlist.map((song, index) => <div className={`playlist-item${selectedPlaylistSongId === song.id ? " selected" : ""}${projectionLocked ? " locked" : ""}`} key={song.id} aria-disabled={projectionLocked} onClick={() => { if (projectionLocked) return; setSelectedPlaylistSongId(song.id); void selectSong(song.id); }} onDoubleClick={() => { if (projectionLocked) showToast("Não é possível trocar a lista durante uma projeção. Pressione Esc para voltar ao lobby."); }} title={projectionLocked ? "Lista bloqueada até voltar ao lobby (Esc)" : "Clique para abrir as estrofes"}>
+              {playlist.map((song, index) => <div className={`playlist-item${selectedPlaylistSongId === song.id ? " selected" : ""}${songScreenLocked ? " locked" : ""}`} key={song.id} aria-disabled={songScreenLocked} onClick={() => { if (songScreenLocked) return; setSelectedPlaylistSongId(song.id); void selectSong(song.id); }} onDoubleClick={() => { if (songScreenLocked) showToast("Não é possível trocar a lista durante a projeção de um louvor. Pressione Esc para voltar ao lobby."); }} title={songScreenLocked ? "Lista bloqueada até voltar ao lobby (Esc)" : "Clique para abrir as estrofes"}>
                 <span className="playlist-index">{String(index + 1).padStart(2, "0")}</span>
                 <span className="playlist-copy"><strong>{song.title}</strong><small>{isGroupSong(song.title) ? "Grupo de Louvor" : `Louvor ${String(song.number).padStart(2, "0")}`}</small></span>
-                <button className="song-queue-project" disabled={projectionLocked} title="Projetar este louvor desde a estrofe 1" onClick={(event) => { event.stopPropagation(); void startSongProjection(song.id); }}><span className="play-pulse">▶</span></button>
-                <button className="playlist-remove" aria-label={`Remover ${song.title} da lista`} disabled={projectionLocked} onClick={(event) => { event.stopPropagation(); removeSongFromPlaylist(song.id); }}>×</button>
+                <button className={`song-queue-project${songProjectionBlockedByBible ? " is-locked" : ""}`} disabled={projectionLocked} aria-label={songProjectionBlockedByBible ? "Projeção de louvor bloqueada enquanto um versículo está ao vivo" : "Projetar este louvor desde a estrofe 1"} title={songProjectionBlockedByBible ? "Versículo em projeção · volte ao lobby para projetar um louvor" : "Projetar este louvor desde a estrofe 1"} onClick={(event) => { event.stopPropagation(); void startSongProjection(song.id); }}>{songProjectionBlockedByBible ? <span aria-hidden="true">🔒</span> : <span className="play-pulse">▶</span>}</button>
+                <button className="playlist-remove" aria-label={`Remover ${song.title} da lista`} disabled={songScreenLocked} onClick={(event) => { event.stopPropagation(); removeSongFromPlaylist(song.id); }}>×</button>
               </div>)}
               {playlist.length === 0 && <p className="playlist-empty">Selecione louvores na biblioteca para montar a sequência.</p>}
           </div>
@@ -705,15 +731,15 @@ export function App() {
               <span>⌕</span>
               <input
                 value={query}
-                disabled={projectionLocked}
+                disabled={songScreenLocked}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Buscar por número, título ou trecho da letra"
                 aria-label="Buscar louvor por número, título ou trecho da letra"
               />
-              {!projectionLocked && <kbd>⌕</kbd>}
-              {projectionLocked && <span className="search-lock" title="Busca bloqueada durante a projeção">🔒</span>}
+              {!songScreenLocked && <kbd>⌕</kbd>}
+              {songScreenLocked && <span className="search-lock" title="Busca bloqueada durante a projeção do louvor">🔒</span>}
             </label>
-            {query.trim() && !projectionLocked && <section className="song-results" aria-label="Sugestões de louvores">
+            {query.trim() && !songScreenLocked && <section className="song-results" aria-label="Sugestões de louvores">
               {searchedQuery !== query.trim() ? <p className="no-results">Buscando…</p> : <>
                 <div className="results-heading">{songs.length} {songs.length === 1 ? "RESULTADO" : "RESULTADOS"}</div>
                 {songs.map((song) => (
@@ -753,7 +779,7 @@ export function App() {
           </div>
           </> : <div className="bible-browser">
             <div className="bible-controls">
-              <label className={`bible-filter-card${draftBookId !== selectedBookId ? " is-pending" : ""}`}><span>Livro</span><select disabled={bibleFiltersLocked} value={draftBookId} onChange={(event) => setDraftBookId(event.target.value)} onKeyDown={(event) => {
+              <label className={`bible-filter-card${draftBookId !== selectedBookId ? " is-pending" : ""}`}><span>Livro {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><select disabled={bibleFiltersLocked} value={draftBookId} onChange={(event) => setDraftBookId(event.target.value)} onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 const bookId = event.currentTarget.value;
                 setSelectedBookId(bookId);
@@ -762,13 +788,13 @@ export function App() {
                 setDraftChapterNumber("1");
                 setSelectedVerse(1);
                 setDraftVerse("1");
-                setSelectedVerseCount(1);
                 setMultiSelectionEnabled(false);
+                setSelectedMultiVerses([]);
                 setPendingBibleFocus("chapter");
               }} onBlur={() => setDraftBookId(selectedBookId)}>
                 {(bootstrap?.books ?? []).map((book) => <option key={book.id} value={book.id}>{book.name}</option>)}
               </select></label>
-              <label className={`bible-filter-card${Number(draftChapterNumber) !== chapterNumber ? " is-pending" : ""}`}><span>Capítulo</span><input disabled={bibleFiltersLocked} ref={chapterFilterRef} inputMode="numeric" value={draftChapterNumber} onChange={(event) => setDraftChapterNumber(event.target.value.replace(/\D/g, ""))} onKeyDown={(event) => {
+              <label className={`bible-filter-card${Number(draftChapterNumber) !== chapterNumber ? " is-pending" : ""}`}><span>Capítulo {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><input disabled={bibleFiltersLocked} ref={chapterFilterRef} inputMode="numeric" value={draftChapterNumber} onChange={(event) => setDraftChapterNumber(event.target.value.replace(/\D/g, ""))} onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
                 const parsed = Number.parseInt(event.currentTarget.value, 10);
                 const chapter = Math.max(1, Math.min(bibleChapter?.chapterCount ?? 1, Number.isFinite(parsed) ? parsed : 1));
@@ -776,8 +802,8 @@ export function App() {
                 setDraftChapterNumber(String(chapter));
                 setSelectedVerse(1);
                 setDraftVerse("1");
-                setSelectedVerseCount(1);
                 setMultiSelectionEnabled(false);
+                setSelectedMultiVerses([]);
                 setPendingBibleFocus("verse");
               }} onBlur={() => setDraftChapterNumber(String(chapterNumber))} onFocus={(event) => event.currentTarget.select()} /></label>
               <label className={`bible-filter-card${Number(draftVerse) !== selectedVerse ? " is-pending" : ""}`}><span>Versículo {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><input disabled={bibleFiltersLocked} ref={verseFilterRef} inputMode="numeric" value={draftVerse} onChange={(event) => setDraftVerse(event.target.value.replace(/\D/g, ""))} onKeyDown={(event) => {
@@ -788,23 +814,22 @@ export function App() {
               }} onBlur={() => setDraftVerse(String(selectedVerse))} onFocus={(event) => event.currentTarget.select()} /></label>
             </div>
             <div className="bible-selection-tools">
-              <button className={multiSelectionEnabled ? "selected" : ""} disabled={bibleFiltersLocked} onClick={() => { setMultiSelectionEnabled(!multiSelectionEnabled); setSelectedVerseCount(1); }}>
+              <button className={multiSelectionEnabled ? "selected" : ""} disabled={bibleFiltersLocked} onClick={() => { setMultiSelectionEnabled(!multiSelectionEnabled); setSelectedMultiVerses([]); }}>
                 {multiSelectionEnabled ? "Fechar multisseleção" : "Ativar multisseleção"}
               </button>
               {multiSelectionEnabled && <>
-                <span>Selecionar junto:</span>
-                <button className={selectedVerseCount === 2 ? "selected" : ""} disabled={bibleFiltersLocked || !bibleChapter || selectedVerse >= bibleChapter.verses.length} onClick={() => setSelectedVerseCount(2)}>2 versículos</button>
-                <button className={selectedVerseCount === 3 ? "selected" : ""} disabled={bibleFiltersLocked || !bibleChapter || selectedVerse + 1 >= bibleChapter.verses.length} onClick={() => setSelectedVerseCount(3)}>3 versículos</button>
+                <span className="bible-multi-guidance" aria-live="polite">Selecione até 3 versículos <strong>({selectedMultiVerses.length} selecionados)</strong></span>
               </>}
             </div>
             <div className="bible-verse-list" aria-label="Versículos do capítulo" ref={bibleVerseListRef}>
-              {(bibleChapter?.verses ?? []).map((verse) => <article className={`bible-verse${multiSelectionEnabled ? (verse.verse >= selectedVerse && verse.verse < selectedVerse + selectedVerseCount ? " selected" : "") : (verse.verse === selectedVerse ? " selected" : "")}`} data-verse={verse.verse} key={verse.verse} onClick={() => chooseBibleVerse(verse.verse)} onDoubleClick={() => {
+              {(bibleChapter?.verses ?? []).map((verse) => <article className={`bible-verse${multiSelectionEnabled && selectedMultiVerses.length > 0 ? (selectedMultiVerses.includes(verse.verse) ? " selected" : "") : (verse.verse === selectedVerse ? " selected" : "")}`} data-verse={verse.verse} key={verse.verse} onClick={() => multiSelectionEnabled ? toggleMultiVerse(verse.verse) : chooseBibleVerse(verse.verse)} onDoubleClick={() => {
                 if (bibleSingleProjection) void projectBibleVerse(verse.verse, true);
                 else if (state.mode === "CONTENT" && state.contentType === "song") showToast("Há um louvor projetado. Volte ao lobby (Esc) para projetar a Bíblia.");
                 else if (bibleMultiProjection) showToast("A passagem múltipla está projetada. Pressione Esc para voltar ao lobby.");
               }} title={bibleSingleProjection ? "Dê dois cliques para trocar o versículo projetado" : "Selecione e use o botão ▶ para projetar"}>
                 <span className="bible-verse-number">{verse.verse}</span><p>{verse.text}</p>
-                {!projectionLocked ? <button className="bible-verse-project" disabled={multiSelectionEnabled && verse.verse + selectedVerseCount - 1 > (bibleChapter?.verses.length ?? 0)} aria-label={`Projetar versículo${multiSelectionEnabled && selectedVerseCount > 1 ? `s ${verse.verse} a ${verse.verse + selectedVerseCount - 1}` : ` ${verse.verse}`}`} title={`Projetar ${multiSelectionEnabled && selectedVerseCount > 1 ? `${selectedVerseCount} versículos a partir do ${verse.verse}` : `versículo ${verse.verse}`}`} onClick={(event) => { event.stopPropagation(); void projectBibleVerse(verse.verse); }}><span className="play-pulse">▶</span></button> : <span className="bible-verse-action-placeholder" aria-hidden="true" />}
+                {multiSelectionEnabled ? <input className="bible-verse-checkbox" type="checkbox" checked={selectedMultiVerses.includes(verse.verse)} aria-label={`Selecionar versículo ${verse.verse}`} onClick={(event) => event.stopPropagation()} onChange={() => toggleMultiVerse(verse.verse)} /> : <span className="bible-verse-select-placeholder" aria-hidden="true" />}
+                {!projectionLocked ? <button className="bible-verse-project" aria-label={`Projetar ${multiSelectionEnabled && selectedMultiVerses.length > 0 ? `${selectedMultiVerses.length} versículos selecionados` : `versículo ${verse.verse}`}`} title={multiSelectionEnabled && selectedMultiVerses.length > 0 ? `Projetar versículos ${[...selectedMultiVerses].sort((a, b) => a - b).join(", ")}` : `Projetar versículo ${verse.verse}`} onClick={(event) => { event.stopPropagation(); void projectBibleVerse(verse.verse); }}><span className="play-pulse">▶</span></button> : <span className="bible-verse-action-placeholder" aria-hidden="true" />}
               </article>)}
             </div>
           </div>}
@@ -812,18 +837,27 @@ export function App() {
         </section>
 
         <aside className="live-panel">
-          <div className="panel-heading"><div><div className="eyebrow">SAÍDA</div><h2>Projeção ao vivo</h2></div><div className="projection-appearance-actions"><button className="background-button" title="Escolher o fundo usado nos slides projetados" onClick={() => setBackgroundModalOpen(true)}>Imagem de fundo</button><button className="background-button" title="Escolher a fonte dos slides projetados" onClick={() => setFontModalOpen(true)}>Fontes</button></div></div>
+          <div className="panel-heading"><div><div className="eyebrow">SAÍDA</div><h2>Projeção ao vivo</h2></div></div>
           <div className="preview-frame">
             <ProjectionCanvas state={state} />
             {projectionLocked && <div className="preview-lock-message"><span>🔒</span> {state.contentType === "song" ? "Louvor ativo · Bíblia em preparo" : bibleMultiProjection ? "Passagem múltipla ativa · Esc para liberar" : "Versículo ativo · duplo clique para trocar"}</div>}
           </div>
-          <div className="display-status">
-            <span className={displays.length > 1 ? "connection-dot" : "warning-dot"} />
-            {displays.length > 1 ? `${displays.length} monitores detectados` : "Conecte um segundo monitor para projetar"}
+          <div className="projection-status-card">
+            <div className="display-status">
+              <span className={displays.length > 1 ? "connection-dot" : "warning-dot"} />
+              {displays.length > 1 ? `${displays.length} monitores detectados` : "Conecte um segundo monitor para projetar"}
+            </div>
+            <div className="background-status">
+              <span>Fundo dos slides: {state.slideBackgroundSource === "church" ? "Padrão" : state.slideBackgroundSource === "blue-night" ? "Azul noturno" : state.slideBackgroundSource === "blue-ocean" ? "Azul oceano" : state.slideBackgroundSource === "blue-deep" ? "Azul profundo" : state.slideBackgroundSource === "windows" ? "Papel de parede do Windows" : "Imagem personalizada"}</span>
+              <span>Fonte: {state.projectionFont === "Segoe UI" ? "Padrão" : state.projectionFont}</span>
+            </div>
           </div>
-          <p className="background-status">Fundo dos slides: {state.slideBackgroundSource === "church" ? "Padrão da igreja" : state.slideBackgroundSource === "blue-night" ? "Azul noturno" : state.slideBackgroundSource === "blue-ocean" ? "Azul oceano" : state.slideBackgroundSource === "blue-deep" ? "Azul profundo" : state.slideBackgroundSource === "windows" ? "Papel de parede do Windows" : "Imagem personalizada"}</p>
-          <button className="standby-button" onClick={() => window.projectionApp.standby()}>Voltar ao lobby <kbd>Esc</kbd></button>
-          <p className="keyboard-hint">← → navegar pelo conteúdo projetado</p>
+          <div className="projection-controls">
+            <button className={`standby-button${state.mode === "CONTENT" ? " projecting" : ""}`} disabled={state.mode !== "CONTENT"} aria-label="Encerrar projeção" title="Encerrar projeção (Esc)" onClick={() => window.projectionApp.standby()}>Encerrar projeção</button>
+            {bibleMultiSelectionStatic
+              ? <p className="keyboard-hint keyboard-hint-static">Seleção múltipla estática · setas desativadas</p>
+              : <p className="keyboard-hint">Use <kbd className="keyboard-arrow">←</kbd> e <kbd className="keyboard-arrow">→</kbd> para navegar entre os slides.</p>}
+          </div>
           <p className="privacy-note">OFFLINE&nbsp; · &nbsp;CONTEÚDO ARMAZENADO NO DISPOSITIVO</p>
         </aside>
       </div>
@@ -833,7 +867,7 @@ export function App() {
           <div className="background-options">
             <button className={`background-option${state.slideBackgroundSource === "church" ? " selected" : ""}`} onClick={() => void selectSlideBackground("church")}>
               <span className="background-option-preview" style={backgroundStyle(state.songBackgroundDataUrl)}><span>ICM</span>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
-              <span className="background-option-copy"><strong>Padrão da igreja</strong><small>Fundo azul oficial da igreja</small></span>
+              <span className="background-option-copy"><strong>Padrão</strong><small>Fundo azul oficial da igreja</small></span>
               <span className="background-option-check">{state.slideBackgroundSource === "church" ? "✓" : ""}</span>
             </button>
             {([
@@ -863,7 +897,7 @@ export function App() {
         <section className="background-modal font-modal" role="dialog" aria-modal="true" aria-labelledby="font-modal-title">
           <div className="background-modal-heading"><div><div className="eyebrow">APARÊNCIA DOS SLIDES</div><h2 id="font-modal-title">Escolha a fonte</h2><p>A fonte selecionada aparece igual na prévia e na tela de projeção.</p></div><button className="modal-close" aria-label="Fechar" onClick={() => setFontModalOpen(false)}>×</button></div>
           <div className="projection-font-options">{([
-            ["Segoe UI", "Padrão", "Fonte atual do aplicativo"],
+            ["Segoe UI", "Padrão", "Segoe UI · fonte atual do aplicativo"],
             ["Arial", "Arial", "Simples e familiar"],
             ["Verdana", "Verdana", "Traços abertos para leitura à distância"],
             ["Trebuchet MS", "Trebuchet", "Formas arredondadas e claras"],
@@ -875,8 +909,8 @@ export function App() {
         </section>
       </div>}
       <footer className="statusbar">
-        <span>{bootstrap ? `${bootstrap.books.length} livros bíblicos · ${bootstrap.verseCount.toLocaleString("pt-BR")} versículos` : "Carregando banco local…"}</span>
-        <span>{bootstrap ? `${bootstrap.songCount} louvores · ${bootstrap.songSlides.toLocaleString("pt-BR")} estrofes` : ""}</span>
+        <span className="status-metric-tag bible-metric-tag">{bootstrap ? `${bootstrap.books.length} livros bíblicos · ${bootstrap.verseCount.toLocaleString("pt-BR")} versículos` : "Carregando Bíblia…"}</span>
+        <span className="status-metric-tag song-metric-tag">{bootstrap ? `${bootstrap.songCount} louvores · ${bootstrap.songSlides.toLocaleString("pt-BR")} estrofes` : "Carregando louvores…"}</span>
       </footer>
       {closeConfirmationOpen && <div className="close-confirm-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) respondToCloseConfirmation(false); }}>
         <section className="close-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="close-confirm-title" aria-describedby="close-confirm-description">
