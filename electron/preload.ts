@@ -13,9 +13,13 @@ type ProjectionState = {
   bibleChapter: number | null;
   bibleStartVerse: number | null;
   bibleEndVerse: number | null;
+  bibleVerseNumbers: number[];
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
+  slideBackgroundDataUrl: string | null;
+  slideBackgroundSource: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
   songBackgroundDataUrl: string | null;
+  brandWatermarkDataUrl: string | null;
 };
 type DisplayInfo = {
   id: string;
@@ -57,12 +61,14 @@ const api = {
   getProjectionState: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:getState"),
   showSongSlide: (songId: string, slidePosition: number): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:showSongSlide", songId, slidePosition),
-  showBibleVerses: (bookId: string, chapter: number, startVerse: number, endVerse: number): Promise<ProjectionState> =>
-    ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, startVerse, endVerse),
+  showBibleVerses: (bookId: string, chapter: number, verses: number[]): Promise<ProjectionState> =>
+    ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, verses),
   navigateLive: (direction: -1 | 1): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:navigate", direction),
   standby: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:standby"),
   chooseBackground: (): Promise<ProjectionState> => ipcRenderer.invoke("settings:chooseBackground"),
+  setSlideBackground: (source: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows"): Promise<ProjectionState> =>
+    ipcRenderer.invoke("settings:setSlideBackground", source),
   getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),
   retrySync: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:retry"),
   onSyncStatus: (callback: (status: SyncStatusInfo) => void) => {

@@ -4,67 +4,137 @@ body { margin: 0; min-width: 1120px; min-height: 100vh; }
 button, input { font: inherit; }
 button:not(:disabled), select, a, [role="button"], .song-result, .stanza-card { cursor: pointer; }
 button { color: inherit; }
-.operator-app { min-height: 100vh; display: flex; flex-direction: column; background: radial-gradient(ellipse at 55% -20%, #20283a 0%, #10131b 52%); }
+.operator-app { width: 100%; height: 100vh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: radial-gradient(ellipse at 55% -20%, #20283a 0%, #10131b 52%); }
 .topbar { height: 70px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; border-bottom: 1px solid #282c39; background: #12151df2; }
+.top-nav { display: flex; align-items: center; gap: 8px; margin-left: 45px; margin-right: auto; }
+.top-nav .nav-item { width: auto; height: 38px; }
 .brand { display: flex; align-items: center; gap: 11px; font: 800 14px 'Segoe UI', sans-serif; letter-spacing: .09em; color: #f1f1f5; }
 .brand-symbol { color: #a8a5ff; font-size: 25px; line-height: 1; }
 .brand-light { font-weight: 500; color: #8b90a0; }
 .live-indicator { display: flex; align-items: center; gap: 9px; font-size: 10px; font-weight: 700; letter-spacing: .14em; color: #a4a9b8; }
 .live-dot,.connection-dot,.warning-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: #7770ec; box-shadow: 0 0 12px #7770ec88; }
-.workspace { flex: 1; display: grid; grid-template-columns: 190px minmax(500px, 1fr) 310px; min-height: 0; overflow: hidden; }
-.sidebar { position: relative; padding: 30px 14px; border-right: 1px solid #282c39; background: #1417208c; }
+.workspace { flex: 1; display: grid; grid-template-columns: minmax(0, .9fr) repeat(2, minmax(0, 1.05fr)); min-height: 0; overflow: hidden; }
+.workspace.projection-locked .library-panel { pointer-events: none; opacity: .65; }
+.operator-toast { position: fixed; z-index: 20; top: 82px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px)); border: 1px solid #e6a95866; border-radius: 9px; padding: 11px 16px; background: #24232b; color: #f2e7d1; box-shadow: 0 8px 30px #0008; font-size: 12px; text-align: center; }
+.sidebar { min-height: 0; display: flex; flex-direction: column; padding: 24px 14px; border-right: 1px solid #282c39; background: #1417208c; }
 .section-label,.eyebrow { margin: 0; color: #858b9c; font-size: 10px; font-weight: 700; letter-spacing: .16em; }
 .section-label { padding: 0 13px 15px; }
+.playlist-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 5px 14px; }
+.playlist-heading .section-label { padding: 0; }
+.playlist-heading-trailing { display: flex; align-items: center; gap: 8px; }
+.lock-indicator,.search-lock { color: #e6a958; font-size: 13px; }
+.search-lock { flex: 0 0 auto; }
+.playlist-heading h2 { margin: 5px 0 0; color: #e5e6ed; font-size: 13px; font-weight: 600; }
+.playlist-count { display: grid; min-width: 25px; height: 25px; place-items: center; border-radius: 8px; background: #7770ec20; color: #b9b5ff; font-size: 10px; font-weight: 700; }
+.playlist-list { min-height: 0; flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 6px; }
+.playlist-item { min-width: 0; display: flex; align-items: center; gap: 9px; border: 1px solid transparent; border-radius: 7px; padding: 9px 7px; background: #191c26; cursor: pointer; }
+.playlist-item:hover { background: #202431; }
+.playlist-item.locked { cursor: not-allowed; opacity: .72; }
+.playlist-item.selected { border-color: #7770ec; background: #7770ec18; }
+.playlist-index { flex: 0 0 23px; color: #aaa5ff; font-size: 9px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.playlist-copy { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.playlist-copy strong { overflow: hidden; color: #e2e4eb; font-size: 10px; font-weight: 600; line-height: 1.35; text-overflow: ellipsis; }
+.playlist-copy small { color: #7d8391; font-size: 8px; }
+.playlist-remove { flex: 0 0 23px; width: 23px; height: 23px; border: 0; border-radius: 5px; background: transparent; color: #858b9b; font-size: 17px; cursor: pointer; }
+.playlist-remove:hover { background: #8d4d5933; color: #ffb7c0; }
+.playlist-empty { margin: 6px 5px; color: #777d8b; font-size: 10px; line-height: 1.6; }
+.bible-queue-location { border: 0; padding: 0; background: transparent; text-align: left; cursor: pointer; }
+.bible-queue-project { flex: 0 0 24px; width: 24px; height: 24px; border: 1px solid #3c5447; border-radius: 6px; background: #1b2a22; color: #a8e4bc; font-size: 10px; cursor: pointer; }
+.bible-queue-project:hover { border-color: #61c989; background: #244a32; }
+.song-queue-project { flex: 0 0 24px; width: 24px; height: 24px; border: 1px solid #514c8c; border-radius: 6px; background: #25223c; color: #c2bdff; font-size: 10px; cursor: pointer; }
+.song-queue-project:hover { border-color: #8b83ec; background: #332f5b; }
 .nav-item { width: 100%; height: 45px; display: flex; align-items: center; gap: 12px; border: 0; border-radius: 8px; padding: 0 13px; background: transparent; color: #a9adba; text-align: left; font-size: 13px; }
 .nav-item span:first-child { width: 18px; color: #858b9b; font-size: 16px; text-align: center; }
 .nav-item.active { color: #e8e7ff; background: #7770ec1e; }
 .nav-item.active span:first-child { color: #a7a1ff; }
 .nav-count { margin-left: auto; color: #747a89; font-size: 11px; }
-.sidebar-bottom { position: absolute; bottom: 24px; left: 27px; display: flex; align-items: center; gap: 9px; color: #7e8493; font-size: 9px; font-weight: 700; letter-spacing: .08em; }
+.nav-lock { margin-left: 0; color: #e6a958; font-size: 11px; }
+.sidebar-bottom { flex-shrink: 0; display: flex; align-items: center; gap: 9px; margin-top: 14px; padding: 12px 8px 0; border-top: 1px solid #282c39; color: #7e8493; font-size: 8px; font-weight: 700; letter-spacing: .08em; }
 .connection-dot { width: 7px; height: 7px; background: #63c89b; box-shadow: 0 0 9px #63c89b66; }
 .library-panel { min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: 25px 22px 20px; }
 h1,h2,p { margin-top: 0; }
 h1 { margin: 10px 0 8px; font: 700 clamp(25px, 2.3vw, 34px) 'Segoe UI', sans-serif; letter-spacing: -.04em; }
 .intro { margin-bottom: 29px; color: #989eac; font-size: 13px; }
 .search-box { height: 44px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; border: 1px solid #333846; border-radius: 9px; padding: 0 14px; background: #171a24; color: #8b90a0; }
+.search-area { position: relative; z-index: 5; flex-shrink: 0; }
 .search-box > span { font-size: 22px; }
 .search-box input { width: 100%; border: 0; outline: 0; background: transparent; color: #e9eaf1; font-size: 12px; }
 .search-box input::placeholder { color: #747a89; }
 kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #858b9a; font: 10px 'Segoe UI', sans-serif; white-space: nowrap; }
 .empty-library { max-width: 460px; margin: clamp(70px, 12vh, 150px) auto 0; text-align: center; }
-.song-browser { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(180px, .8fr) minmax(260px, 1.2fr); gap: 14px; margin-top: 16px; }
+.song-browser { min-height: 0; flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 16px; }
 .bible-browser { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
-.bible-controls { flex-shrink: 0; display: grid; grid-template-columns: minmax(170px, 2fr) repeat(3, minmax(80px, .7fr)); gap: 10px; }
-.bible-controls label { display: grid; gap: 6px; color: #858b9c; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
-.bible-controls select { min-width: 0; height: 38px; border: 1px solid #333846; border-radius: 7px; padding: 0 9px; background: #171a24; color: #e9eaf1; font-size: 12px; }
+.bible-mode .workspace { grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); }
+.bible-mode .sidebar { display: none; }
+.bible-controls { flex-shrink: 0; display: grid; grid-template-columns: minmax(170px, 2fr) repeat(2, minmax(100px, .7fr)); gap: 10px; }
+.bible-controls .bible-filter-card { min-width: 0; display: grid; gap: 8px; border: 1px solid #343a49; border-radius: 9px; padding: 10px; background: #171a24; color: #9298a8; font-size: 10px; font-weight: 700; letter-spacing: .08em; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+.bible-controls .bible-filter-card:focus-within { border-color: #7770ec; box-shadow: 0 0 0 2px #7770ec33; }
+.bible-controls .bible-filter-card.is-pending { border-color: #aaa5ff; background: #7770ec1a; animation: bible-card-pulse .7s ease-in-out infinite alternate; }
+.bible-controls select,.bible-controls input { width: 100%; min-width: 0; height: 36px; border: 1px solid #333846; border-radius: 6px; padding: 0 9px; outline: 0; background: #10131b; color: #f2f1ff; font-size: 14px; font-weight: 600; letter-spacing: 0; }
+.bible-controls input { font-variant-numeric: tabular-nums; }
+.bible-selection-tools { min-height: 38px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.bible-selection-tools span { color: #9298a8; font-size: 10px; }
+.bible-selection-tools button { border: 1px solid #393e4c; border-radius: 6px; padding: 7px 10px; background: #1b1e28; color: #c3c6d1; font-size: 10px; cursor: pointer; }
+.bible-selection-tools button.selected { border-color: #7770ec; background: #7770ec2b; color: #e8e7ff; }
+.bible-selection-tools button:disabled { opacity: .45; cursor: not-allowed; }
 .bible-verse-list { min-height: 0; flex: 1; overflow: auto; display: grid; align-content: start; gap: 7px; border: 1px solid #2d3240; border-radius: 9px; padding: 10px; background: #141720a8; }
-.bible-verse { display: grid; grid-template-columns: 25px minmax(0, 1fr) auto; align-items: start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 9px; background: #191c26; }
+.bible-verse { display: grid; grid-template-columns: 25px minmax(0, 1fr) 34px; align-items: start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 9px; background: #191c26; cursor: pointer; }
 .bible-verse.selected { border-color: #7770ec; background: #7770ec12; }
 .bible-verse-number { padding-top: 1px; color: #aaa5ff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .bible-verse p { margin: 0; color: #e2e4ec; font-size: 11px; line-height: 1.5; }
-.bible-verse button { border: 1px solid #464b5a; border-radius: 5px; padding: 5px 8px; background: #222632; color: #d2d3de; font-size: 9px; cursor: pointer; }
-.song-results,.song-detail { min-height: 0; overflow: auto; border: 1px solid #2d3240; border-radius: 9px; background: #141720a8; }
-.song-results { padding: 9px; }
+.bible-verse-project { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid #3b9b5f; border-radius: 7px; background: #1b3324; color: #a9e9bc; font-size: 11px; cursor: pointer; }
+.bible-verse-project:hover { border-color: #70d391; background: #254c32; }
+.bible-verse-action-placeholder { width: 32px; height: 32px; }
+.bible-filter-lock { margin-left: 6px; color: #e6a958; font-size: 11px; }
+.bible-mode { background: radial-gradient(ellipse at 55% -20%, #183226 0%, #101712 52%); }
+.bible-mode .topbar { background: #111a14f2; border-color: #26372b; }
+.bible-mode .nav-item.active { color: #dff8e8; background: #35a76520; }
+.bible-mode .nav-item.active span:first-child { color: #6fd193; }
+.bible-mode .library-panel h1 { color: #e5f7e9; }
+.bible-mode .sidebar { background: #131b168c; border-color: #26372b; }
+.bible-mode .workspace.projection-locked .library-panel { opacity: .65; }
+.bible-mode .playlist-count { background: #35a76525; color: #9fe2b4; }
+.bible-mode .playlist-item.selected { border-color: #3a9a5d; background: #35a76518; }
+.bible-mode .bible-controls .bible-filter-card:focus-within { border-color: #55bd79; box-shadow: 0 0 0 2px #55bd7933; }
+.bible-mode .bible-controls .bible-filter-card.is-pending { border-color: #79d899; background: #35a7651a; animation: bible-green-pulse .7s ease-in-out infinite alternate; }
+.bible-mode .bible-selection-tools button.selected { border-color: #48ae6d; background: #35a76536; color: #e0f8e8; }
+.bible-mode .bible-verse.selected { border-color: #49ad6d; background: #35a76519; }
+.bible-mode .bible-verse-number { color: #8de3a9; }
+.bible-mode .project-selected { border-color: #3b9b5f; background: #29854c; }
+.bible-mode .connection-dot { background: #6bd18c; box-shadow: 0 0 9px #6bd18c66; }
+.song-results,.song-detail { min-height: 0; border: 1px solid #2d3240; border-radius: 9px; background: #141720f5; }
+.song-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: min(44vh, 420px); overflow: auto; padding: 9px; box-shadow: 0 14px 32px #0008; }
 .results-heading { padding: 7px 8px 10px; color: #858b9c; font-size: 9px; font-weight: 700; letter-spacing: .14em; }
 .song-result { width: 100%; display: flex; align-items: flex-start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 10px 8px; background: transparent; text-align: left; cursor: pointer; }
 .song-result:hover { background: #1b1e29; }
 .song-result.selected { border-color: #7770ec66; background: #7770ec20; }
 .song-number { min-width: 30px; padding-top: 1px; color: #aaa5ff; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .song-result-copy { min-width: 0; display: grid; gap: 4px; }
+.song-added-mark { margin-left: auto; color: #7edbb1; font-size: 13px; font-weight: 700; }
 .song-result-title { overflow: hidden; color: #e2e4eb; font-size: 11px; line-height: 1.35; text-overflow: ellipsis; }
 .song-slide-count { color: #7d8391; font-size: 9px; }
 .no-results { padding: 12px 8px; color: #979dac; font-size: 11px; }
-.song-detail { display: flex; flex-direction: column; padding: 14px; }
-.song-detail-heading { flex-shrink: 0; padding: 2px 2px 12px; }
-.song-detail-heading h2 { margin: 5px 0 0; color: #f0f0f5; font: 600 15px 'Segoe UI', sans-serif; line-height: 1.35; }
-.stanza-list { min-height: 0; flex: 1; overflow: auto; display: grid; align-content: start; gap: 9px; padding-right: 2px; }
-.stanza-card { border: 1px solid #303542; border-radius: 8px; padding: 10px; background: #191c26; cursor: pointer; }
+.song-detail { display: flex; flex-direction: column; overflow: hidden; padding: 18px; }
+.song-detail-heading { height: 76px; flex: 0 0 76px; overflow: hidden; padding: 2px 2px 12px; }
+.song-detail-titleblock { min-width: 0; }
+.song-detail-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.play-pulse { color: #b9b5ff; animation: play-pulse 1.1s ease-in-out infinite; }
+.song-detail-heading h2 { display: -webkit-box; overflow: hidden; margin: 5px 0 0; color: #f0f0f5; font: 600 clamp(12px, .95vw, 15px) 'Segoe UI', sans-serif; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.stanza-list { min-height: 0; flex: 1; overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); padding-right: 2px; }
+.stanza-card { min-width: 0; min-height: 0; width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid #303542; border-radius: 8px; padding: 16px; background: #191c26; cursor: pointer; }
 .stanza-card.selected { border-color: #7770ec; background: #7770ec12; }
 .stanza-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #8c91a1; font-size: 8px; font-weight: 700; letter-spacing: .12em; }
-.stanza-card-heading button { border: 1px solid #464b5a; border-radius: 5px; padding: 4px 7px; background: #222632; color: #d2d3de; font-size: 9px; cursor: pointer; }
-.stanza-card p { margin: 10px 0 0; color: #e2e4ec; font-size: 10px; line-height: 1.55; white-space: pre-wrap; }
-.project-selected { flex-shrink: 0; margin-top: 10px; border: 1px solid #7770ec; border-radius: 7px; padding: 10px; background: #7770ec; color: #fff; font-size: 11px; font-weight: 600; cursor: pointer; }
-.project-selected:disabled { opacity: .55; cursor: not-allowed; }
+.stanza-hint { color: #777d8b; font-size: 9px; font-weight: 500; letter-spacing: .02em; }
+.stanza-card p { flex: 1; min-height: 0; overflow: hidden; margin: 18px 0 0; color: #e2e4ec; font-size: clamp(10px, .82vw, 12px); line-height: 1.6; white-space: pre-wrap; }
+.stanza-pager { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 12px; }
+.stanza-numbers { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; overflow-x: auto; }
+.stanza-arrow,.stanza-numbers button { width: 32px; height: 32px; flex: 0 0 auto; display: grid; place-items: center; border: 1px solid #393e4c; border-radius: 7px; background: #1b1e28; color: #c3c6d1; cursor: pointer; }
+.stanza-arrow { font-size: 22px; line-height: 1; }
+.stanza-arrow:disabled { opacity: .4; cursor: not-allowed; }
+.stanza-counter { min-width: 112px; display: flex; align-items: baseline; justify-content: center; gap: 9px; border: 1px solid #7770ec77; border-radius: 8px; padding: 7px 13px; background: #7770ec1b; color: #d7d5ff; font-size: 12px; font-weight: 600; }
+.stanza-counter strong { color: #fff; font-size: 18px; font-variant-numeric: tabular-nums; }
+.stanza-counter strong:last-child { color: #b9b5ff; font-size: 14px; }
+.stanza-numbers button.active { border-color: #7770ec; background: #7770ec; color: #fff; }
 .choose-song { margin: auto; padding: 20px; text-align: center; }
 .choose-song .empty-icon { margin-bottom: 12px; }
 .choose-song h2 { margin-bottom: 7px; font-size: 13px; }
@@ -76,10 +146,35 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .panel-heading { display: flex; justify-content: space-between; align-items: center; }
 .panel-heading h2 { margin: 5px 0 0; font: 600 15px 'Segoe UI', sans-serif; }
 .background-button { border: 1px solid #393e4c; border-radius: 6px; padding: 7px 9px; background: #1b1e28; color: #c3c6d1; font-size: 10px; cursor: pointer; white-space: nowrap; }
+.background-modal-overlay { position: fixed; z-index: 30; inset: 0; display: grid; place-items: center; padding: 24px; background: #05070bd9; backdrop-filter: blur(5px); }
+.background-modal { width: min(580px, 100%); max-height: min(90vh, 760px); overflow: auto; border: 1px solid #343a49; border-radius: 14px; padding: 22px; background: #171b24; box-shadow: 0 24px 90px #000b; }
+.background-modal-heading { display: flex; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+.background-modal-heading h2 { margin: 7px 0 6px; color: #f0f1f5; font-size: 19px; }
+.background-modal-heading p { margin: 0; color: #949baa; font-size: 11px; line-height: 1.5; }
+.modal-close { width: 30px; height: 30px; flex: 0 0 30px; border: 1px solid #343a49; border-radius: 7px; background: #20242e; color: #afb4c1; font-size: 20px; cursor: pointer; }
+.background-options { display: grid; gap: 9px; }
+.background-option { width: 100%; display: grid; grid-template-columns: 92px minmax(0, 1fr) 24px; align-items: center; gap: 12px; border: 1px solid #343a49; border-radius: 9px; padding: 7px; background: #1d212b; color: inherit; text-align: left; cursor: pointer; }
+.background-option:hover:not(:disabled) { border-color: #7770ec88; background: #222634; }
+.background-option.selected { border-color: #7770ec; background: #7770ec14; box-shadow: inset 0 0 0 1px #7770ec30; }
+.background-option:disabled { opacity: .45; cursor: not-allowed; }
+.background-option-preview { position: relative; aspect-ratio: 16/9; display: grid; place-items: center; overflow: hidden; border: 1px solid #434958; border-radius: 6px; background-color: #074875; background-size: cover; background-position: center; color: #ffe36a; }
+.slide-theme-blue-night { background-color: #06244a; background-image: radial-gradient(ellipse at 18% 15%, #277bb055, transparent 47%), linear-gradient(135deg, #051a3b 0%, #073d70 54%, #092a55 100%); }
+.slide-theme-blue-ocean { background-color: #07507e; background-image: radial-gradient(ellipse at 80% 12%, #43b9d655, transparent 42%), linear-gradient(145deg, #06426c 0%, #0877a7 52%, #063e72 100%); }
+.slide-theme-blue-deep { background-color: #062c61; background-image: radial-gradient(ellipse at 50% 110%, #147fc055, transparent 48%), linear-gradient(120deg, #031c49 0%, #064f87 50%, #052959 100%); }
+.projection-canvas.slide-theme-blue-night,.projection-canvas.slide-theme-blue-ocean,.projection-canvas.slide-theme-blue-deep { background-repeat: no-repeat; background-size: cover; background-position: center; }
+.background-option-preview > span { border-radius: 4px; padding: 3px 5px; background: #001a2c88; font-size: 8px; font-weight: 800; letter-spacing: .12em; text-shadow: 0 1px 4px #000; }
+.background-option-watermark { position: absolute; right: 4%; bottom: 6%; width: 26%; max-height: 22%; object-fit: contain; opacity: .5; pointer-events: none; }
+.custom-background-preview { background: linear-gradient(135deg, #252b3a, #151923); color: #a8a5ff; }
+.background-option-copy { min-width: 0; display: grid; gap: 5px; }
+.background-option-copy strong { color: #e7e9ef; font-size: 12px; }
+.background-option-copy small { color: #8d94a3; font-size: 10px; line-height: 1.4; }
+.background-option-check { color: #a8a5ff; font-size: 18px; font-weight: 700; text-align: center; }
+.background-modal-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 17px; padding-top: 14px; border-top: 1px solid #2b303d; }
+.background-modal-footer > span { color: #838a99; font-size: 9px; line-height: 1.45; }
+.background-modal-footer button { border: 1px solid #3b4050; border-radius: 6px; padding: 8px 13px; background: #222631; color: #dce0e9; font-size: 10px; cursor: pointer; }
 .screen-icon { color: #8b90a0; font-size: 18px; }
-.preview-frame { aspect-ratio: 16/9; display: grid; place-items: center; margin-top: 20px; border: 1px solid #2d3240; border-radius: 9px; padding: 16px; background: #050609; color: #7d8290; text-align: center; font-size: 9px; font-weight: 700; letter-spacing: .16em; }
-.preview-frame p { margin: 0; color: #f4f2ff; white-space: pre-wrap; font: 600 13px/1.5 'Segoe UI', sans-serif; }
-.preview-frame strong { align-self: end; color: #fff; font-size: 8px; letter-spacing: .05em; text-shadow: 0 1px 5px #000; }
+.preview-frame { position: relative; width: 100%; aspect-ratio: 16/9; overflow: hidden; margin-top: 20px; border: 1px solid #2d3240; border-radius: 9px; background: #050609; container-type: size; }
+.preview-lock-message { position: absolute; z-index: 2; top: 8px; left: 8px; display: flex; align-items: center; gap: 6px; border: 1px solid #e6a95866; border-radius: 6px; padding: 5px 8px; background: #11151ddd; color: #f1dfbd; font-size: clamp(7px, 1.05cqw, 10px); box-shadow: 0 2px 10px #0007; }
 .display-status { min-height: 42px; display: flex; align-items: center; gap: 9px; color: #9da3b0; font-size: 11px; }
 .background-status { margin: -2px 0 10px 16px; color: #777d8b; font-size: 9px; }
 .warning-dot { width: 7px; height: 7px; background: #e6a958; box-shadow: 0 0 8px #e6a95866; }
@@ -89,11 +184,31 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .privacy-note { margin: auto 0 0; padding-top: 22px; color: #717787; text-align: center; font-size: 8px; font-weight: 700; letter-spacing: .1em; }
 .statusbar { min-height: 34px; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 0 24px; border-top: 1px solid #282c39; color: #858b99; font-size: 10px; }
 .error-banner { margin-top: 24px; border: 1px solid #8d4d59; border-radius: 7px; padding: 12px; color: #ffb7c0; font-size: 12px; }
-.projection-screen { width: 100vw; height: 100vh; display: flex; flex-direction: column; overflow: hidden; padding: 5vh 8vw 7vh; background-color: #050609; background-repeat: no-repeat; color: #fff; text-align: center; }
-.projected-title { width: 100%; min-height: 11vh; display: grid; place-items: center; margin: 0; color: #fff; font: 700 clamp(22px, 2.6vw, 48px)/1.2 'Segoe UI', sans-serif; letter-spacing: .02em; text-shadow: 0 2px 18px #000; }
-.projection-screen p { width: 100%; max-width: 90vw; flex: 1; display: grid; place-items: center; margin: 0; white-space: pre-wrap; font: 600 clamp(30px, 4vw, 80px)/1.32 'Segoe UI', sans-serif; text-shadow: 0 2px 20px #000; }
-.projection-screen.bible-projection p { font-size: clamp(24px, 2.8vw, 54px); line-height: 1.22; }
-.standby-mark { margin: auto; color: #555b69; font-size: 12px; font-weight: 700; letter-spacing: .22em; }
+.projection-screen { width: 100vw; height: 100vh; overflow: hidden; padding: 0; background: #050609; container-type: size; }
+.projection-canvas { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 5% 8% 7%; background-color: #074875; background-position: center; background-repeat: no-repeat; background-size: cover; color: #fff; text-align: center; }
+.projected-heading { min-height: 15%; display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 1.4cqw; margin: 0; color: #ffe36a; font: 700 clamp(7px, 4.6cqh, 52px)/1.15 'Segoe UI', sans-serif; letter-spacing: .025em; text-shadow: 0 2px 14px #001a2c; }
+.projected-song-prefix { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .28em; white-space: nowrap; }
+.projected-song-number { flex: 0 0 auto; font-weight: 800; }
+.projected-heading strong { font: inherit; }
+.projected-heading.bible-reference { color: #ffe36a; font-size: clamp(7px, 3.6cqh, 42px); }
+.projected-text { width: 100%; max-width: 90%; min-height: 0; flex: 1; display: grid; place-items: center; align-self: center; overflow: hidden; margin: 0; color: #fff; white-space: pre-wrap; font: 600 clamp(8px, 5.5cqh, 72px)/1.25 'Segoe UI', sans-serif; text-shadow: 0 2px 18px #001a2c; }
+.song-text-lines { display: block; max-width: 100%; }
+.song-text-lines.is-chorus { color: #ffe36a; }
+.song-text-marker { color: #ffbb00; font-weight: 800; }
+.song-parenthetical-highlight { color: #ffad55; }
+.song-voice-marker { color: #68df99; font-weight: 700; }
+.song-instrument-note { display: inline-block; margin: 0 .45em; color: #ffd34a; font-size: .68em; opacity: .72; vertical-align: .12em; }
+.projected-song-lines { display: block; max-width: 100%; }
+.projected-song-marker { color: #ffbb00; font-weight: 800; }
+.projected-instrument-note { display: inline-block; margin: 0 .45em; color: #ffd34a; font-size: .68em; opacity: .72; vertical-align: .12em; }
+.song-end-marker { width: 100%; flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1cqh; margin-top: auto; padding: 1cqh 0 1.2cqh; color: #ffbb00; font-size: clamp(9px, 2.5cqh, 26px); font-weight: 800; line-height: 1; text-shadow: 0 2px 12px #001a2c; }
+.song-end-marker > span { margin-right: 1.5%; }
+.song-end-rule { width: 100%; border-top: 2px dotted #ffe36aa6; }
+.bible-projection .projected-text { font-size: clamp(7px, 4.8cqh, 58px); line-height: 1.22; }
+.projected-verse { width: 100%; display: flex; align-items: baseline; justify-content: center; gap: .32em; }
+.projected-verse-number { flex: 0 0 auto; color: #ffe36a; font: inherit; }
+.projection-watermark { position: absolute; right: 4%; bottom: 3.5%; width: 22cqw; max-height: 10cqh; object-fit: contain; opacity: .16; pointer-events: none; }
+.standby-mark { margin: auto; color: #ffffff8a; font-size: clamp(6px, 1.2cqh, 12px); font-weight: 700; letter-spacing: .22em; }
 button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-offset: 2px; }
 .topbar-status { display: flex; align-items: center; gap: 26px; }
 .sync-status { display: flex; align-items: center; gap: 8px; color: #7e8493; font-size: 10px; }
@@ -115,3 +230,6 @@ button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-o
 .first-sync-retry:disabled { opacity: .65; cursor: wait; }
 @keyframes sync-pulse { 50% { opacity: .45; transform: scale(.94); } }
 @keyframes sync-slide { from { transform: translateX(-110%); } to { transform: translateX(280%); } }
+@keyframes bible-card-pulse { from { box-shadow: 0 0 0 0 #7770ec20; } to { box-shadow: 0 0 15px 2px #7770ec88; } }
+@keyframes bible-green-pulse { from { box-shadow: 0 0 0 0 #35a76520; } to { box-shadow: 0 0 15px 2px #35a76588; } }
+@keyframes play-pulse { 50% { opacity: .3; transform: scale(.84); } }

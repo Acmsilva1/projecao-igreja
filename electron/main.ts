@@ -8,6 +8,8 @@ import { resolveServerUrl, SYNC_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from "./
 import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./sync";
 import { startAutoUpdate, type AppUpdateState } from "./updater";
 
+type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
+
 type ProjectionState = {
   mode: "STANDBY" | "CONTENT";
   contentType: "song" | "bible" | null;
@@ -21,9 +23,13 @@ type ProjectionState = {
   bibleChapter: number | null;
   bibleStartVerse: number | null;
   bibleEndVerse: number | null;
+  bibleVerseNumbers: number[];
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
+  slideBackgroundDataUrl: string | null;
+  slideBackgroundSource: SlideBackgroundSource;
   songBackgroundDataUrl: string | null;
+  brandWatermarkDataUrl: string | null;
 };
 
 let operatorWindow: BrowserWindow | null = null;
@@ -34,8 +40,9 @@ let appUpdateState: AppUpdateState = "idle";
 let projectionState: ProjectionState = {
   mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
   songTitle: null, slidePosition: null, slideCount: null,
-  bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null,
-  backgroundDataUrl: null, backgroundSource: null, songBackgroundDataUrl: null,
+  bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
+  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church",
+  songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
 };
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
@@ -58,6 +65,13 @@ function readSongBackgroundDataUrl() {
   return readImageDataUrl(backgroundPath);
 }
 
+function readBrandWatermarkDataUrl() {
+  const logoPath = app.isPackaged
+    ? path.join(process.resourcesPath, "data", "icm-logo-white.svg")
+    : path.join(app.getAppPath(), "data", "icm-logo-white.svg");
+  return readImageDataUrl(logoPath);
+}
+
 function userDatabasePath() {
   return path.join(app.getPath("userData"), "projecao.sqlite");
 }
@@ -77,8 +91,6 @@ function openUserDatabase() {
     fs.copyFileSync(seedDatabasePath(), userDbPath);
   }
   openDatabaseConnection();
-  projectionState.backgroundDataUrl = readCustomBackgroundDataUrl();
-  projectionState.backgroundSource = projectionState.backgroundDataUrl ? "custom" : null;
   return database;
 }
 
@@ -119,6 +131,29 @@ function readCustomBackgroundDataUrl() {
   }
 }
 
+function readSlideBackgroundSource(): SlideBackgroundSource {
+  if (!database) return "church";
+  const setting = database.prepare(
+    "SELECT value_json FROM settings WHERE key='projection_background_source'",
+  ).get() as { value_json: string } | undefined;
+  if (setting) {
+    try {
+      const source = JSON.parse(setting.value_json) as unknown;
+      if (source === "church" || source === "blue-night" || source === "blue-ocean" || source === "blue-deep" || source === "windows" || source === "custom") return source;
+    } catch {
+      return "church";
+    }
+  }
+  return readCustomBackgroundDataUrl() ? "custom" : "church";
+}
+
+function resolveSlideBackground(source: SlideBackgroundSource) {
+  if (source === "church") return projectionState.songBackgroundDataUrl;
+  if (source === "windows") return projectionState.backgroundDataUrl;
+  if (source === "custom") return readCustomBackgroundDataUrl();
+  return null;
+}
+
 function readImageDataUrl(imagePath: string) {
   try {
     if (!fs.existsSync(imagePath)) return null;
@@ -129,6 +164,7 @@ function readImageDataUrl(imagePath: string) {
     const mimeByExtension: Record<string, string> = {
       ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
       ".webp": "image/webp", ".bmp": "image/bmp",
+      ".svg": "image/svg+xml",
     };
     const mime = image.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
       ? "image/png"
@@ -201,6 +237,7 @@ function returnToStandby() {
     bibleChapter: null,
     bibleStartVerse: null,
     bibleEndVerse: null,
+    bibleVerseNumbers: [],
   };
   broadcastProjection();
   syncClient?.applyPendingIfSafe();
@@ -231,20 +268,25 @@ function projectSongSlide(songId: string, slidePosition: number) {
     bibleChapter: null,
     bibleStartVerse: null,
     bibleEndVerse: null,
+    bibleVerseNumbers: [],
   };
   broadcastProjection();
   return projectionState;
 }
 
 function navigateLiveSlide(direction: -1 | 1) {
-  if (projectionState.contentType === "bible" && projectionState.bibleBookId && projectionState.bibleChapter && projectionState.bibleStartVerse && projectionState.bibleEndVerse) {
+  if (projectionState.contentType === "bible" && projectionState.bibleBookId && projectionState.bibleChapter && projectionState.bibleVerseNumbers.length) {
     const count = database?.prepare(
       "SELECT count(*) AS count FROM bible_verses WHERE book_id=? AND chapter=?",
     ).get(projectionState.bibleBookId, projectionState.bibleChapter) as { count: number } | undefined;
     if (!count?.count) return projectionState;
-    const rangeLength = projectionState.bibleEndVerse - projectionState.bibleStartVerse;
-    const nextStart = Math.max(1, Math.min(count.count - rangeLength, projectionState.bibleStartVerse + direction));
-    return projectBibleVerses(projectionState.bibleBookId, projectionState.bibleChapter, nextStart, nextStart + rangeLength);
+    const current = projectionState.bibleVerseNumbers;
+    const offset = Math.min(
+      Math.max(direction, 1 - Math.min(...current)),
+      count.count - Math.max(...current),
+    );
+    if (offset === 0) return projectionState;
+    return projectBibleVerses(projectionState.bibleBookId, projectionState.bibleChapter, current.map((verse) => verse + offset));
   }
   if (!projectionState.songId || !projectionState.slidePosition || !projectionState.slideCount) {
     return projectionState;
@@ -257,14 +299,25 @@ function navigateLiveSlide(direction: -1 | 1) {
   return projectSongSlide(projectionState.songId, nextPosition);
 }
 
-function projectBibleVerses(bookId: string, chapter: number, startVerse: number, endVerse: number) {
+function projectBibleVerses(bookId: string, chapter: number, requestedVerses: number[]) {
   if (!database) throw new Error("Banco local indisponível");
   const book = database.prepare("SELECT id,name FROM bible_books WHERE id=?").get(bookId) as { id: string; name: string } | undefined;
   if (!book) throw new Error("Livro bíblico não encontrado");
+  const verseNumbers = [...new Set(requestedVerses)].sort((left, right) => left - right);
+  if (!verseNumbers.length || verseNumbers.length > 3 || verseNumbers.some((verse) => !Number.isInteger(verse) || verse < 1)) {
+    throw new Error("Selecione de 1 a 3 versículos válidos");
+  }
+  const placeholders = verseNumbers.map(() => "?").join(",");
   const verses = database.prepare(
-    `SELECT verse,text FROM bible_verses WHERE book_id=? AND chapter=? AND verse BETWEEN ? AND ? ORDER BY verse`,
-  ).all(bookId, chapter, startVerse, endVerse) as Array<{ verse: number; text: string }>;
-  if (!verses.length || verses.length !== endVerse - startVerse + 1) throw new Error("Versículo não encontrado na base local");
+    `SELECT verse,text FROM bible_verses WHERE book_id=? AND chapter=? AND verse IN (${placeholders}) ORDER BY verse`,
+  ).all(bookId, chapter, ...verseNumbers) as Array<{ verse: number; text: string }>;
+  if (verses.length !== verseNumbers.length) throw new Error("Versículo não encontrado na base local");
+  const startVerse = verseNumbers[0];
+  const endVerse = verseNumbers[verseNumbers.length - 1];
+  const contiguous = verseNumbers.length > 1 && verseNumbers.every((verse, index) => index === 0 || verse === verseNumbers[index - 1] + 1);
+  const verseReference = verseNumbers.length === 1
+    ? String(startVerse)
+    : contiguous ? `${startVerse}-${endVerse}` : verseNumbers.join(",");
   projectionState = {
     ...projectionState,
     mode: "CONTENT",
@@ -272,13 +325,14 @@ function projectBibleVerses(bookId: string, chapter: number, startVerse: number,
     text: verses.map((verse) => `${verse.verse}. ${verse.text}`).join("\n"),
     songId: null,
     songNumber: null,
-    songTitle: `${book.name} ${chapter}:${startVerse}${endVerse > startVerse ? `-${endVerse}` : ""}`,
+    songTitle: `${book.name} ${chapter}:${verseReference}`,
     slidePosition: startVerse,
     slideCount: verses.length,
     bibleBookId: bookId,
     bibleChapter: chapter,
     bibleStartVerse: startVerse,
     bibleEndVerse: endVerse,
+    bibleVerseNumbers: verseNumbers,
   };
   broadcastProjection();
   return projectionState;
@@ -550,21 +604,41 @@ function registerIpc() {
     return projectSongSlide(songId, slidePosition);
   });
 
-  ipcMain.handle("projection:showBibleVerses", (event, bookId: unknown, chapter: unknown, startVerse: unknown, endVerse: unknown) => {
+  ipcMain.handle("projection:showBibleVerses", (event, bookId: unknown, chapter: unknown, verses: unknown) => {
     assertOperator(event);
     if (typeof bookId !== "string" || !/^[\p{L}0-9-]{1,24}$/iu.test(bookId)
       || typeof chapter !== "number" || !Number.isInteger(chapter) || chapter < 1 || chapter > 200
-      || typeof startVerse !== "number" || !Number.isInteger(startVerse) || startVerse < 1
-      || typeof endVerse !== "number" || !Number.isInteger(endVerse) || endVerse < startVerse || endVerse - startVerse > 2) {
+      || !Array.isArray(verses) || verses.length < 1 || verses.length > 3
+      || verses.some((verse) => typeof verse !== "number" || !Number.isInteger(verse) || verse < 1)) {
       throw new Error("Seleção de versículos inválida (máximo de 3 por slide)");
     }
-    return projectBibleVerses(bookId, chapter, startVerse, endVerse);
+    return projectBibleVerses(bookId, chapter, verses as number[]);
   });
 
   ipcMain.handle("projection:navigate", (event, direction: unknown) => {
     assertOperatorOrProjection(event);
     if (direction !== -1 && direction !== 1) throw new Error("Direção de navegação inválida");
     return navigateLiveSlide(direction);
+  });
+
+  ipcMain.handle("settings:setSlideBackground", (event, source: unknown) => {
+    assertOperator(event);
+    if (source !== "church" && source !== "blue-night" && source !== "blue-ocean" && source !== "blue-deep" && source !== "windows") throw new Error("Tema de fundo inválido");
+    if (source === "windows" && !projectionState.backgroundDataUrl) {
+      throw new Error("Não foi possível carregar o papel de parede deste dispositivo");
+    }
+    if (!database) throw new Error("Banco local indisponível");
+    database.prepare(
+      `INSERT INTO settings(key,value_json) VALUES('projection_background_source',?)
+       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
+    ).run(JSON.stringify(source));
+    projectionState = {
+      ...projectionState,
+      slideBackgroundSource: source,
+      slideBackgroundDataUrl: resolveSlideBackground(source),
+    };
+    broadcastProjection();
+    return projectionState;
   });
 
   ipcMain.handle("settings:chooseBackground", async (event) => {
@@ -595,10 +669,14 @@ function registerIpc() {
        ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
     ).run(JSON.stringify(relativePath));
     const backgroundDataUrl = readCustomBackgroundDataUrl();
+    database.prepare(
+      `INSERT INTO settings(key,value_json) VALUES('projection_background_source',?)
+       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
+    ).run(JSON.stringify("custom"));
     projectionState = {
       ...projectionState,
-      backgroundDataUrl,
-      backgroundSource: backgroundDataUrl ? "custom" : null,
+      slideBackgroundDataUrl: backgroundDataUrl,
+      slideBackgroundSource: "custom",
     };
     broadcastProjection();
     return projectionState;
@@ -620,10 +698,11 @@ app.whenReady().then(async () => {
   }
   openUserDatabase();
   projectionState.songBackgroundDataUrl = readSongBackgroundDataUrl();
-  if (!projectionState.backgroundDataUrl) {
-    projectionState.backgroundDataUrl = await readWindowsWallpaperDataUrl();
-    projectionState.backgroundSource = projectionState.backgroundDataUrl ? "windows" : null;
-  }
+  projectionState.brandWatermarkDataUrl = readBrandWatermarkDataUrl();
+  projectionState.backgroundDataUrl = await readWindowsWallpaperDataUrl();
+  projectionState.backgroundSource = projectionState.backgroundDataUrl ? "windows" : null;
+  projectionState.slideBackgroundSource = readSlideBackgroundSource();
+  projectionState.slideBackgroundDataUrl = resolveSlideBackground(projectionState.slideBackgroundSource);
   registerIpc();
   createOperatorWindow();
   createProjectionWindow();

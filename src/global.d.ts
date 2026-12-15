@@ -11,9 +11,13 @@ type ProjectionState = {
   bibleChapter: number | null;
   bibleStartVerse: number | null;
   bibleEndVerse: number | null;
+  bibleVerseNumbers: number[];
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
+  slideBackgroundDataUrl: string | null;
+  slideBackgroundSource: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
   songBackgroundDataUrl: string | null;
+  brandWatermarkDataUrl: string | null;
 };
 type DisplayInfo = {
   id: string;
@@ -60,10 +64,11 @@ interface Window {
     getBibleChapter: (bookId: string, chapter: number) => Promise<BibleChapter>;
     getProjectionState: () => Promise<ProjectionState>;
     showSongSlide: (songId: string, slidePosition: number) => Promise<ProjectionState>;
-    showBibleVerses: (bookId: string, chapter: number, startVerse: number, endVerse: number) => Promise<ProjectionState>;
+    showBibleVerses: (bookId: string, chapter: number, verses: number[]) => Promise<ProjectionState>;
     navigateLive: (direction: -1 | 1) => Promise<ProjectionState>;
     standby: () => Promise<ProjectionState>;
     chooseBackground: () => Promise<ProjectionState>;
+    setSlideBackground: (source: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows") => Promise<ProjectionState>;
     getSyncStatus: () => Promise<SyncStatusInfo>;
     retrySync: () => Promise<SyncStatusInfo>;
     onSyncStatus: (callback: (status: SyncStatusInfo) => void) => () => void;
