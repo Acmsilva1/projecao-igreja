@@ -207,10 +207,15 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .close-confirm-actions { display: flex; justify-content: center; gap: 9px; }
 .close-confirm-actions button { min-height: 39px; border: 1px solid #393e4c; border-radius: 7px; padding: 0 13px; font-size: 11px; font-weight: 600; cursor: pointer; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
 .close-confirm-actions button:active { transform: translateY(1px); }
+.close-confirm-actions button:disabled { opacity: .6; cursor: wait; }
 .close-confirm-cancel { background: #222631; color: #d9dce5; }
 .close-confirm-cancel:hover { border-color: #696e7d; background: #2a2f3c; }
 .close-confirm-accept { border-color: #8d4d59 !important; background: #522e36; color: #ffe3e5; }
 .close-confirm-accept:hover { border-color: #bd6875 !important; background: #663741; }
+.close-update-progress { display: grid; gap: 7px; margin: -7px 0 21px; text-align: left; }
+.close-update-progress .update-progress { height: 8px; background: #28372f; }
+.close-update-progress .update-progress span { background: linear-gradient(90deg, #38a86b, #75d49a); }
+.close-update-progress small { color: #a8d8b8; font-size: 10px; font-variant-numeric: tabular-nums; text-align: right; }
 @keyframes close-confirm-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes close-confirm-enter { from { opacity: 0; transform: translateY(7px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .screen-icon { color: #8b90a0; font-size: 18px; }

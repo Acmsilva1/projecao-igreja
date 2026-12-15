@@ -190,6 +190,8 @@ export function App() {
   const [selectedPlaylistSongId, setSelectedPlaylistSongId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState("");
   const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false);
+  const [closeAfterAppUpdateDownload, setCloseAfterAppUpdateDownload] = useState(false);
+  const [appUpdateCloseError, setAppUpdateCloseError] = useState(false);
   const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
   const [fontModalOpen, setFontModalOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -357,6 +359,7 @@ export function App() {
   const appUpdateState = syncStatus?.appUpdate ?? "idle";
   const appUpdateProgress = syncStatus?.appUpdateProgress ?? null;
   const showAppUpdateNotice = appUpdateState !== "idle";
+  const closeFlowHasAppUpdate = appUpdateState !== "idle";
   const projectionLocked = !projectionView && state.mode === "CONTENT";
   const songScreenLocked = projectionLocked && libraryMode === "songs";
   const bibleSingleProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length === 1;
@@ -373,7 +376,30 @@ export function App() {
     return window.projectionApp.onRequestCloseConfirmation(() => setCloseConfirmationOpen(true));
   }, [projectionView]);
 
+  useEffect(() => {
+    if (!closeAfterAppUpdateDownload || appUpdateState !== "ready") return;
+    const timer = window.setTimeout(() => {
+      setCloseAfterAppUpdateDownload(false);
+      setCloseConfirmationOpen(false);
+      void window.projectionApp.confirmClose(true);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [closeAfterAppUpdateDownload, appUpdateState]);
+
   function respondToCloseConfirmation(shouldClose: boolean) {
+    if (!shouldClose) {
+      setCloseAfterAppUpdateDownload(false);
+      setAppUpdateCloseError(false);
+      setCloseConfirmationOpen(false);
+      void window.projectionApp.confirmClose(false);
+      return;
+    }
+    if (closeFlowHasAppUpdate && appUpdateState !== "ready") {
+      setAppUpdateCloseError(false);
+      setCloseAfterAppUpdateDownload(true);
+      if (appUpdateState === "available") void downloadApplicationUpdate(true);
+      return;
+    }
     setCloseConfirmationOpen(false);
     void window.projectionApp.confirmClose(shouldClose);
   }
@@ -391,9 +417,15 @@ export function App() {
     finally { setRetryingSync(false); }
   }
 
-  async function downloadApplicationUpdate() {
+  async function downloadApplicationUpdate(forClosing = false) {
     try { setSyncStatus(await window.projectionApp.downloadAppUpdate()); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível baixar a atualização do app."); }
+    catch (reason) {
+      if (forClosing) {
+        setCloseAfterAppUpdateDownload(false);
+        setAppUpdateCloseError(true);
+      }
+      setError(reason instanceof Error ? reason.message : "Não foi possível baixar a atualização do app.");
+    }
   }
 
   useEffect(() => {
@@ -848,11 +880,45 @@ export function App() {
       </footer>
       {closeConfirmationOpen && <div className="close-confirm-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) respondToCloseConfirmation(false); }}>
         <section className="close-confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="close-confirm-title" aria-describedby="close-confirm-description">
-          <div className="close-confirm-icon" aria-hidden="true">⏻</div>
-          <p className="eyebrow">ENCERRAR A SESSÃO</p>
-          <h2 id="close-confirm-title">Fechar o Projeção Igreja?</h2>
-          <p id="close-confirm-description">A tela de projeção também será encerrada.</p>
-          <div className="close-confirm-actions"><button className="close-confirm-cancel" onClick={() => respondToCloseConfirmation(false)}>Continuar usando</button><button className="close-confirm-accept" onClick={() => respondToCloseConfirmation(true)}>Fechar aplicativo</button></div>
+          <div className="close-confirm-icon" aria-hidden="true">{closeFlowHasAppUpdate ? "⇩" : "⏻"}</div>
+          <p className="eyebrow">{closeFlowHasAppUpdate ? "ATUALIZAÇÃO DO APLICATIVO" : "ENCERRAR A SESSÃO"}</p>
+          <h2 id="close-confirm-title">
+            {closeAfterAppUpdateDownload
+              ? appUpdateState === "ready" ? "Download concluído" : "Baixando antes de fechar…"
+              : appUpdateState === "available" ? "Atualizar o aplicativo?"
+                : appUpdateState === "downloading" ? "Atualização em andamento"
+                  : appUpdateState === "ready" ? "Instalar atualização?" : "Fechar o Projeção Igreja?"}
+          </h2>
+          <p id="close-confirm-description">
+            {closeAfterAppUpdateDownload
+              ? appUpdateState === "ready"
+                ? "A atualização foi baixada. O instalador vai iniciar agora."
+                : "Mantenha a internet conectada. O app só fechará depois que o download terminar."
+              : appUpdateState === "available"
+                ? appUpdateCloseError
+                  ? "Não foi possível baixar a atualização. Verifique a internet e tente novamente."
+                  : "Ao confirmar, o app mostra o progresso do download e só fecha para instalar quando terminar. Mantenha a internet conectada."
+                : appUpdateState === "downloading"
+                  ? "O download já está em andamento. Confirme para fechar e instalar quando ele terminar."
+                  : appUpdateState === "ready"
+                    ? "A atualização já foi baixada e será instalada ao fechar o app."
+                    : "A tela de projeção também será encerrada."}
+          </p>
+          {closeAfterAppUpdateDownload && <div className="close-update-progress">
+            <div className="update-progress" role="progressbar" aria-label="Download da atualização do aplicativo" aria-valuemin={0} aria-valuemax={100} aria-valuenow={appUpdateProgress ?? (appUpdateState === "ready" ? 100 : undefined)}>
+              <span className={appUpdateProgress == null && appUpdateState !== "ready" ? "indeterminate" : ""} style={appUpdateProgress == null && appUpdateState !== "ready" ? undefined : { width: `${appUpdateProgress ?? 100}%` }} />
+            </div>
+            <small>{appUpdateState === "ready" ? "100%" : appUpdateProgress == null ? "Preparando download…" : `${appUpdateProgress}%`}</small>
+          </div>}
+          <div className="close-confirm-actions">
+            <button className="close-confirm-cancel" onClick={() => respondToCloseConfirmation(false)}>{closeAfterAppUpdateDownload ? "Continuar usando" : closeFlowHasAppUpdate ? "Não, continuar" : "Continuar usando"}</button>
+            <button className="close-confirm-accept" disabled={closeAfterAppUpdateDownload && appUpdateState !== "ready"} onClick={() => respondToCloseConfirmation(true)}>
+              {closeAfterAppUpdateDownload ? appUpdateState === "ready" ? "Instalando…" : "Aguardando download…"
+                : appUpdateState === "available" ? "Sim, atualizar"
+                  : appUpdateState === "downloading" ? "Sim, fechar após baixar"
+                    : appUpdateState === "ready" ? "Sim, fechar e instalar" : "Fechar aplicativo"}
+            </button>
+          </div>
         </section>
       </div>}
     </main>
