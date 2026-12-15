@@ -1,6 +1,6 @@
 {
   "name": "projecao-igreja",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "private": true,
   "description": "Aplicativo de projeção para igreja: funciona offline e sincroniza dados com o servidor quando há internet",
   "main": "dist-electron/main.js",
@@ -8,7 +8,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc -p tsconfig.electron.json && vite build",
     "start": "electron .",
-    "package:win": "npm run build && electron-builder --win",
+    "package:win": "npm run build && electron-builder --win && node scripts/keep-current-release.mjs",
     "server": "npm --prefix server start",
     "test": "npm run test:server && npm run test:sync",
     "test:server": "npm --prefix server test",
@@ -67,10 +67,7 @@
     ],
     "win": {
       "icon": "build/icon.ico",
-      "target": [
-        "nsis",
-        "portable"
-      ]
+      "target": ["nsis"]
     },
     "nsis": {
       "oneClick": false,
@@ -83,9 +80,6 @@
       "installerHeader": "build/installerHeader.bmp",
       "installerSidebar": "build/installerSidebar.bmp",
       "artifactName": "projecao-igreja-setup-${version}.${ext}"
-    },
-    "portable": {
-      "artifactName": "projecao-igreja-portable-${version}.${ext}"
     },
     "publish": [
       {

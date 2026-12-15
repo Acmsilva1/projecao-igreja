@@ -4,10 +4,10 @@ import appIconUrl from "../../build/icon.png";
 
 type Bootstrap = Awaited<ReturnType<typeof window.projectionApp.bootstrap>>;
 
-function backgroundStyle(backgroundDataUrl: string | null) {
+function backgroundStyle(backgroundDataUrl: string | null, cropChurchFrame = false) {
   return backgroundDataUrl ? {
     backgroundImage: `url("${backgroundDataUrl}")`,
-    backgroundSize: "cover",
+    backgroundSize: cropChurchFrame ? "108% 108%" : "cover",
     backgroundPosition: "center",
   } : undefined;
 }
@@ -63,8 +63,8 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
 
     const fitText = () => {
       text.style.removeProperty("font-size");
-      let low = Math.max(8, Number.parseFloat(getComputedStyle(text).fontSize) * 0.35);
       let high = Number.parseFloat(getComputedStyle(text).fontSize);
+      let low = Math.max(8, high * 0.22);
       let best = low;
       for (let attempt = 0; attempt < 12; attempt += 1) {
         const candidate = (low + high) / 2;
@@ -86,7 +86,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     return () => observer.disconnect();
   }, [live, state.text, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background, live && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
     {live ? <>
       {state.songTitle && <div className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
         {state.songNumber !== null ? <>
@@ -94,7 +94,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
           {titleRemainder && <strong>{titleRemainder}</strong>}
         </> : <strong>{state.songTitle}</strong>}
       </div>}
-      {state.contentType === "bible" ? <div className="projected-text projected-verses">
+      {state.contentType === "bible" ? <div ref={textRef} className="projected-text projected-verses">
         {state.text.split("\n").map((line, index) => {
           const match = /^(\d+)\.\s*(.*)$/.exec(line);
           return <span className="projected-verse" key={`${state.bibleVerseNumbers[index] ?? index}-${index}`}>
@@ -133,7 +133,7 @@ function StanzaPreviewCard({
     const fitText = () => {
       text.style.removeProperty("font-size");
       let min = 8;
-      let max = 38;
+      let max = Math.max(min, Math.min(150, card.clientHeight * 0.075));
       let bestFit = min;
       for (let attempt = 0; attempt < 14; attempt += 1) {
         const candidate = (min + max) / 2;
@@ -185,7 +185,7 @@ export function App() {
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
-  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [, setDisplays] = useState<DisplayInfo[]>([]);
   const [songs, setSongs] = useState<SongSummary[]>([]);
   const [searchedQuery, setSearchedQuery] = useState("");
   const [playlist, setPlaylist] = useState<SongSummary[]>([]);
@@ -843,10 +843,6 @@ export function App() {
             {projectionLocked && <div className="preview-lock-message"><span>🔒</span> {state.contentType === "song" ? "Louvor ativo · Bíblia em preparo" : bibleMultiProjection ? "Passagem múltipla ativa · Esc para liberar" : "Versículo ativo · duplo clique para trocar"}</div>}
           </div>
           <div className="projection-status-card">
-            <div className="display-status">
-              <span className={displays.length > 1 ? "connection-dot" : "warning-dot"} />
-              {displays.length > 1 ? `${displays.length} monitores detectados` : "Conecte um segundo monitor para projetar"}
-            </div>
             <div className="background-status">
               <span>Fundo dos slides: {state.slideBackgroundSource === "church" ? "Padrão" : state.slideBackgroundSource === "blue-night" ? "Azul noturno" : state.slideBackgroundSource === "blue-ocean" ? "Azul oceano" : state.slideBackgroundSource === "blue-deep" ? "Azul profundo" : state.slideBackgroundSource === "windows" ? "Papel de parede do Windows" : "Imagem personalizada"}</span>
               <span>Fonte: {state.projectionFont === "Segoe UI" ? "Padrão" : state.projectionFont}</span>

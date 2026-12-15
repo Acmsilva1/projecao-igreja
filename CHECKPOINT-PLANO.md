@@ -1,7 +1,7 @@
 # Checkpoint — Projeção Igreja
 
 Data: 15/12/2026
-Estado: app desktop operacional em desenvolvimento local; release de trabalho 1.0.1 sendo preparada. Base local e sincronização v4 existentes. Não declarar publicação concluída até confirmar push, release e health check da VPS.
+Estado: preparando release 1.0.3, com instalador NSIS único e atualização visual de tipografia. A VPS está na release 1.0.1 até confirmação do pacote e do canal. Base local v4 e servidor v5. Não declarar publicação 1.0.3 concluída até confirmar push, pacote, canal e health check da VPS.
 
 > Para o estado funcional e instruções atualizadas, consulte [README.md](README.md) e [Manual de operação](docs/MANUAL-OPERACAO.md). As seções históricas abaixo registram a origem e a validação das fontes; as etapas de MVP já concluídas não são pendências atuais.
 

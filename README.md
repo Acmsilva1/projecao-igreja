@@ -4,11 +4,12 @@ Aplicativo desktop para operar louvores e Bíblia e projetar o conteúdo em um m
 
 ## Estado atual
 
-- Aplicativo Windows em Electron, React e TypeScript; versão de release deste checkpoint: **1.0.1**.
+- Aplicativo Windows em Electron, React e TypeScript; release desta publicação: **1.0.3**.
 - Base local SQLite v4: 66 livros, 31.106 versículos, 757 louvores e 3.067 estrofes. O arquivo distribuído está em `data/projecao.sqlite`.
 - O operador e a projeção são janelas separadas. Sem um monitor auxiliar, o app mantém a prévia dentro do operador e não cobre sua tela.
 - O menu nativo do Electron está oculto. O cabeçalho do app mostra marca e versão.
 - Standby usa o papel de parede do Windows quando disponível; fundos dos slides e fonte são escolhidos no cabeçalho e aplicados igualmente a louvores e Bíblia.
+- O texto de louvores e versículos se ajusta automaticamente à área da projeção: usa fonte maior em conteúdos curtos e reduz o tamanho para caber em conteúdos longos.
 
 ## Uso do operador
 
@@ -32,7 +33,7 @@ O guia detalhado de navegação, projeção, bloqueios, multisseleção e atuali
 
 O instalador inclui um banco SQLite para uso imediato offline. Na primeira inicialização, o app copia a base para a pasta de dados do usuário; a pasta de instalação não é alterada.
 
-O desktop consulta o servidor ao iniciar e a cada dez minutos. Quando há dados novos, exibe aviso e progresso, baixa um snapshot versionado, verifica SHA-256, integridade SQLite, contagens e versão, e aplica a troca somente em standby. Uma falha ou falta de rede mantém o banco local atual. Preferências locais de fonte e fundo são preservadas na troca.
+O desktop consulta o servidor ao iniciar e a cada dez minutos. Na instalação virgem, a tela de primeira sincronização mantém a operação bloqueada até concluir a checagem inicial. Quando há dados novos, exibe aviso e progresso, baixa um snapshot versionado, verifica SHA-256, integridade SQLite, contagens e versão, e aplica a troca somente em standby. Uma falha ou falta de rede mantém o banco local atual. Preferências locais de fonte e fundo são preservadas na troca.
 
 Dados novos de louvores e Bíblia são atualizados pelo fluxo de snapshot. A atualização do executável é separada: o app instalado verifica o canal de releases, permite baixar com progresso visível e só fecha para instalar após confirmação. Se o usuário escolher atualizar ao fechar, o app permanece aberto até o download terminar; sem update disponível, continua a confirmação normal de fechamento.
 
@@ -80,26 +81,42 @@ docker compose up -d --build
 Após push em `main`, atualize o checkout da aplicação na VPS e reconstrua apenas o serviço deste projeto, preservando os volumes:
 
 ```bash
-git pull --ff-only
-cd server
-docker compose up -d --build --wait
+cd /opt/projecao-igreja
+git -c safe.directory=/opt/projecao-igreja pull --ff-only origin main
+cd /opt/projecao-igreja/server
+docker compose -p projecao-igreja up -d --build --wait
 curl -fsS http://127.0.0.1:3080/healthz
 ```
 
-Verifique também `/api/sync/version` e `/api/sync/snapshot`. Não apague volumes: eles contêm o banco mestre, cache e releases.
+O caminho e identificador do Compose são importantes neste host: sem `-p projecao-igreja`, Compose usa `server`, cria volumes vazios com outro prefixo e entra em conflito com o container `projecao-server`. Verifique também `/api/sync/version` e `/api/sync/snapshot`. Não apague volumes: eles contêm o banco mestre, cache e releases.
 
 ### Publicar uma release do aplicativo Windows
 
 1. Atualize `version` em `package.json` e o lockfile com a mesma versão.
 2. Confirme que `data/projecao.sqlite` contém a versão de dados que deve acompanhar a instalação nova.
-3. Rode `npm test`, `npm run build` e `npm run package:win` em Windows.
+3. Rode `npm test`, `npm run build` e `npm run package:win` em Windows. O último comando só gera o NSIS e remove automaticamente instaladores antigos da pasta `release/` depois de o build atual concluir.
 4. O instalador NSIS é `release/projecao-igreja-setup-<versão>.exe`; os metadados do canal de atualização são `release/latest.yml` e `.exe.blockmap`.
-5. Envie primeiro o instalador e o blockmap ao volume `/updates` do container `projecao-server`; publique `latest.yml` por último. Isso evita anunciar um arquivo que ainda não terminou de ser copiado.
-6. Confira `https://projecao-igreja.duckdns.org/updates/latest.yml` e baixe/valide o arquivo anunciado antes de encerrar a publicação.
+5. Envie primeiro o instalador e o blockmap ao host; copie para o volume `/updates` do container `projecao-server`; publique `latest.yml` por último. Isso evita anunciar um arquivo que ainda não terminou de ser copiado.
 
-O workflow `.github/workflows/publish-app.yml` empacota ao receber push em `main`. A etapa que envia o pacote à VPS requer os secrets `VPS_HOST`, `VPS_USER` e `VPS_SSH_KEY`. Sem eles, GitHub Actions **não** publica na VPS; faça o envio manual e verifique o resultado.
+```powershell
+$version = node -p "require('./package.json').version"
+scp "release/projecao-igreja-setup-$version.exe" "release/projecao-igreja-setup-$version.exe.blockmap" release/latest.yml root@177.104.143.67:/tmp/
+ssh root@177.104.143.67 "docker cp /tmp/projecao-igreja-setup-$version.exe projecao-server:/updates/ && docker cp /tmp/projecao-igreja-setup-$version.exe.blockmap projecao-server:/updates/ && docker cp /tmp/latest.yml projecao-server:/updates/"
+```
 
-O pacote `portable` também pode ser gerado para testes/uso em mídia removível, mas o `electron-updater` atualiza apenas a instalação NSIS. Na primeira instalação o usuário precisa de internet para baixar dados mais recentes e atualizações; depois a biblioteca local permite projetar offline.
+6. Confira `https://projecao-igreja.duckdns.org/updates/latest.yml`, confirme a versão, compare hash/tamanho e baixe/valide o arquivo anunciado.
+7. Depois da validação, apague do volume `/updates` os instaladores e blockmaps anteriores, mantendo somente os arquivos indicados no manifesto atual (`latest.yml`, instalador e blockmap). Exemplo usando a versão do `package.json`:
+
+```powershell
+$version = node -p "require('./package.json').version"
+ssh root@177.104.143.67 "docker exec projecao-server sh -c `"find /updates -maxdepth 1 -type f -name 'projecao-igreja-setup-*' ! -name 'projecao-igreja-setup-$version.exe' ! -name 'projecao-igreja-setup-$version.exe.blockmap' -delete`""
+```
+
+O workflow automatizado executa a mesma limpeza depois de publicar o manifesto.
+
+O workflow `.github/workflows/publish-app.yml` empacota ao receber push em `main` e limpa artefatos de workflow antigos, mantendo o da versão atual. O instalador não é commitado no Git; a pasta `release/` é ignorada pelo Git. A etapa que envia o pacote à VPS requer os secrets `VPS_HOST`, `VPS_USER` e `VPS_SSH_KEY`. Sem eles, GitHub Actions **não** publica na VPS; faça o envio manual e verifique o resultado.
+
+O build gera somente o instalador NSIS; não é distribuído executável portátil. Na primeira instalação o usuário precisa de internet para concluir a sincronização de dados; depois a biblioteca local permite projetar offline.
 
 ## Configuração do servidor
 

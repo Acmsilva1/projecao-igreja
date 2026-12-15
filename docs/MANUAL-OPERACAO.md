@@ -4,7 +4,7 @@
 
 Use Windows em modo **Estender** e conecte o monitor/TV destinado à projeção antes de abrir o app. A janela de projeção ocupa o monitor auxiliar; a janela do operador permanece no principal. Se não houver monitor auxiliar, use a prévia do painel para conferir a saída. Ao desconectar o monitor auxiliar, a projeção encerra por segurança.
 
-O instalador NSIS instala o app para o usuário atual e cria os atalhos padrão do Windows. O banco ativo fica na pasta de dados do usuário, fora da pasta de instalação. A primeira execução requer internet para sincronizar dados atuais; a biblioteca embarcada permite seguir offline caso a rede falhe. O executável portátil pode ser testado sem instalar, mas não recebe auto-update.
+O instalador NSIS mostra uma tela de boas-vindas com a finalidade do app, os requisitos da primeira sincronização e o funcionamento offline posterior; a instalação só começa ao clicar em **Próximo**. Instala para o usuário atual, não pede escolha de pasta e cria os atalhos padrão do Windows. O banco ativo fica na pasta de dados do usuário, fora da pasta de instalação. Não há pacote portátil.
 
 ## 2. Cabeçalho e visual da projeção
 
