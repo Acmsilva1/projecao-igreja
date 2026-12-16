@@ -20,7 +20,14 @@ type ProjectionState = {
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
-  slideBackgroundSource: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
+  slideBackgroundSource: "church" | "blue-night" | "blue-ocean" | "blue-deep";
+  projectionTemplate: "classic" | "red-title-strip";
+  standbyMode: "wallpaper" | "notice";
+  standbyNoticeId: string | null;
+  standbyNoticeName: string | null;
+  standbyNoticeFormat: "pdf" | "pptx" | null;
+  standbyNoticePosition: number;
+  standbyNoticeSlideCount: number;
   projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
@@ -79,15 +86,17 @@ const api = {
     ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, verses),
   choosePersonalPresentation: (): Promise<PersonalPresentation | null> => ipcRenderer.invoke("personal:choose"),
   clearPersonalPresentation: (): Promise<void> => ipcRenderer.invoke("personal:clear"),
+  chooseStandbyNotice: (): Promise<ProjectionState> => ipcRenderer.invoke("standby:chooseNotice"),
+  setStandbyNoticePosition: (id: string, slidePosition: number, slideCount: number): Promise<ProjectionState> => ipcRenderer.invoke("standby:setNoticePosition", id, slidePosition, slideCount),
   readPersonalPresentation: (id: string): Promise<PersonalPresentationBytes> => ipcRenderer.invoke("personal:read", id),
   showPersonalSlide: (id: string, slidePosition: number, slideCount: number): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:showPersonalSlide", id, slidePosition, slideCount),
   navigateLive: (direction: -1 | 1): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:navigate", direction),
   standby: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:standby"),
-  chooseBackground: (): Promise<ProjectionState> => ipcRenderer.invoke("settings:chooseBackground"),
-  setSlideBackground: (source: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows"): Promise<ProjectionState> =>
+  setSlideBackground: (source: ProjectionState["slideBackgroundSource"]): Promise<ProjectionState> =>
     ipcRenderer.invoke("settings:setSlideBackground", source),
+  setStandbyMode: (mode: "wallpaper" | "notice"): Promise<ProjectionState> => ipcRenderer.invoke("settings:setStandbyMode", mode),
   setProjectionFont: (font: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia"): Promise<ProjectionState> =>
     ipcRenderer.invoke("settings:setProjectionFont", font),
   getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),

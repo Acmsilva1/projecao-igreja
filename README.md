@@ -4,11 +4,11 @@ Aplicativo desktop para operar louvores e Bíblia e projetar o conteúdo em um m
 
 ## Estado atual
 
-- Aplicativo Windows em Electron, React e TypeScript; release desta publicação: **1.0.4**.
-- Base local SQLite v4: 66 livros, 31.106 versículos, 757 louvores e 3.067 estrofes. O arquivo distribuído está em `data/projecao.sqlite`.
+- Aplicativo Windows em Electron, React e TypeScript; release desta publicação: **1.0.5**.
+- Base local SQLite v5: 66 livros, 31.106 versículos, 757 louvores e 3.067 estrofes. O arquivo distribuído está em `data/projecao.sqlite`.
 - O operador e a projeção são janelas separadas. Sem um monitor auxiliar, o app mantém a prévia dentro do operador e não cobre sua tela.
 - O menu nativo do Electron está oculto. O cabeçalho do app mostra marca e versão.
-- Standby usa o papel de parede do Windows quando disponível; fundos dos slides e fonte são escolhidos no cabeçalho e aplicados igualmente a louvores e Bíblia.
+- A aba **Templates** reúne quatro temas de projeção, a tarja de título fixa nos louvores e a escolha entre papel de parede do Windows ou um aviso local em PDF/PPTX no standby. Tema e fonte valem para louvores e Bíblia.
 - O texto de louvores e versículos se ajusta automaticamente à área da projeção: usa fonte maior em conteúdos curtos e reduz o tamanho para caber em conteúdos longos.
 
 ## Uso do operador
@@ -140,7 +140,7 @@ Rotas de saúde e sincronização: `GET /healthz`, `GET /api/sync/version`, `GET
 
 ## Banco de dados
 
-- Semente: `data/projecao.sqlite`; conteúdo: 66 livros, 31.106 versículos, 757 louvores e 3.067 estrofes; versão de dados atual: 4.
+- Semente: `data/projecao.sqlite`; conteúdo: 66 livros, 31.106 versículos, 757 louvores e 3.067 estrofes; versão de dados atual: 5.
 - O desktop lê conteúdo pelo processo principal Electron/IPC e não oferece edição do catálogo. Edição de louvores é feita no painel do servidor.
 - `scripts/prepare_database.py` valida e reconstrói a base a partir das fontes; `--force` é necessário para substituir conscientemente a semente.
 - O conteúdo bíblico e a coletânea distribuídos devem respeitar as licenças correspondentes; confirme os direitos antes de nova redistribuição.

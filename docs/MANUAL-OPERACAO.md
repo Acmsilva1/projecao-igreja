@@ -8,12 +8,13 @@ O instalador NSIS mostra uma tela de boas-vindas com a finalidade do app, os req
 
 ## 2. Cabeçalho e visual da projeção
 
-- **Louvores / Bíblia:** alterna a biblioteca do operador. Durante projeção de louvor a Bíblia fica bloqueada; durante projeção bíblica, a área bíblica permanece utilizável.
-- **Imagem de fundo:** seleciona um dos temas disponíveis para os slides. A escolha vale para louvores e Bíblia. Não altera a tela de standby.
-- **Fontes:** escolhe a tipografia usada nas duas bibliotecas projetadas.
+- **Louvores / Bíblia / Estudos / Templates:** alterna as áreas do operador.
+- **Templates:** reúne os quatro temas azuis de projeção e o aviso de espera. A tarja de título dos louvores fica fixa sobre qualquer tema; a seleção de tema e fonte vale para louvores e Bíblia.
+- **Aviso de espera:** em Templates, escolha o papel de parede do notebook ou um arquivo PDF/PPTX local para manter na tela auxiliar enquanto o conteúdo não está ao vivo. A escolha fica salva neste dispositivo.
+- **Fontes:** escolhe a tipografia usada nas projeções de louvores e Bíblia.
 - Contadores mostram a quantidade local de louvores e livros bíblicos. O estado “conteúdo ao vivo” indica que algo está sendo projetado.
 
-No standby, a janela auxiliar mostra somente o papel de parede, sem mensagem de espera sobreposta. A prévia interna do operador mostra o resultado do slide atual.
+No standby, a janela auxiliar mostra o papel de parede ou o aviso escolhido em Templates. A prévia interna do operador mostra o resultado do slide atual.
 
 ## 3. Operar louvores
 
@@ -43,7 +44,11 @@ Durante um louvor ao vivo, a busca, a seleção, a lista e os controles de prepa
 
 Uma projeção bíblica individual pode ser substituída por outro versículo individual clicando no play do versículo escolhido. Enquanto a Bíblia estiver ao vivo, é possível pesquisar louvores e ajustar a lista de reprodução, mas o play dos louvores fica bloqueado. Uma seleção múltipla ativa permanece sem navegação por setas.
 
-## 5. Controles ao vivo
+## 5. Estudos
+
+Na aba **Estudos**, use **Pesquisar** para abrir um PDF ou PPTX do computador. Confira a prévia, navegue entre os slides com ←/→ e use **Projetar** para enviar o conteúdo à tela auxiliar. A escala preserva o formato do slide e o ajusta à área disponível.
+
+## 6. Controles ao vivo
 
 | Ação | Resultado |
 | --- | --- |
@@ -54,7 +59,7 @@ Uma projeção bíblica individual pode ser substituída por outro versículo in
 
 Somente uma fonte de conteúdo fica ao vivo por vez. Um louvor não substitui uma passagem bíblica e uma passagem não substitui um louvor diretamente; encerre a projeção atual primeiro.
 
-## 6. Atualizações e modo offline
+## 7. Atualizações e modo offline
 
 ### Biblioteca (dados)
 
@@ -64,7 +69,7 @@ Ao detectar conteúdo novo, o app oferece **Atualizar dados** com progresso vis�
 
 O canal é verificado ao abrir e periodicamente. Ao fechar, se houver atualização disponível, a confirmação oferece atualizar ou continuar usando. Ao confirmar **Sim, atualizar**, o aplicativo permanece aberto enquanto baixa e mostra o progresso; só então fecha e instala/reinicia. É necessário manter a internet conectada até a conclusão. O app não instala uma atualização do executável no meio da projeção sem a ação do operador.
 
-## 7. Resolução de problemas
+## 8. Resolução de problemas
 
 - **TV sem imagem:** confirme Windows + P em “Estender”, cabo/porta HDMI selecionada e monitor detectado pelo Windows. Reabra a janela auxiliar depois de reconectar.
 - **App em modo offline:** isso é esperado sem rede; confira o status da sincronização. A cópia local continua utilizável.
@@ -72,6 +77,6 @@ O canal é verificado ao abrir e periodicamente. Ao fechar, se houver atualizaç
 - **Atualização não conclui:** mantenha o computador conectado à internet, reabra o app e tente novamente. Se os dados locais já estão disponíveis, a projeção pode continuar offline.
 - **Texto parece pequeno ou cortado:** confira o tamanho da janela auxiliar/resolução e a prévia no operador; os slides ajustam o tamanho do texto ao conteúdo e à área disponível.
 
-## 8. Notas de suporte
+## 9. Notas de suporte
 
 O desktop não edita louvores. Alterações editoriais são feitas no painel web do servidor e chegam pelo snapshot completo. A fila de reprodução é estado do operador e não é a fonte permanente do catálogo. Não apague a pasta de dados do usuário para solucionar problemas sem antes preservar preferências locais e conteúdo relevante.

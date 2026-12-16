@@ -29,10 +29,26 @@ export function PersonalSlideRenderer({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
   const pptxViewerRef = useRef<PptxViewerInstance | null>(null);
+  const pptxDimensionsRef = useRef<{ width: number; height: number } | null>(null);
+  const pptxLastScaleRef = useRef<number | null>(null);
   const pdfRenderTaskRef = useRef<RenderTask | null>(null);
+
+  const fitPptxSlide = () => {
+    const viewer = pptxViewerRef.current;
+    const dimensions = pptxDimensionsRef.current;
+    if (!viewer || !dimensions || dimensions.width <= 0 || dimensions.height <= 0) return;
+    const { width, height } = viewer.element.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return;
+    const scale = Math.min((width - 4) / dimensions.width, (height - 4) / dimensions.height);
+    if (!Number.isFinite(scale) || scale <= 0 || Math.abs(scale - (pptxLastScaleRef.current ?? 0)) < 0.0001) return;
+    pptxLastScaleRef.current = scale;
+    viewer.setOptions({ scale });
+  };
 
   useEffect(() => {
     let cancelled = false;
+    pptxDimensionsRef.current = null;
+    pptxLastScaleRef.current = null;
     setFile(null);
     setPdf(null);
     setError("");
@@ -60,6 +76,29 @@ export function PersonalSlideRenderer({
       pdfRenderTaskRef.current = null;
     };
   }, [presentation.id]);
+
+  useEffect(() => {
+    if (file?.format !== "pptx") return;
+    const viewer = pptxViewerRef.current;
+    const container = viewer?.element;
+    if (!container) return;
+    let frame = 0;
+    const fitWhenLaidOut = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fitPptxSlide);
+    };
+    const observer = new ResizeObserver(fitWhenLaidOut);
+    observer.observe(container);
+    window.addEventListener("resize", fitWhenLaidOut);
+    window.visualViewport?.addEventListener("resize", fitWhenLaidOut);
+    fitWhenLaidOut();
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      window.removeEventListener("resize", fitWhenLaidOut);
+      window.visualViewport?.removeEventListener("resize", fitWhenLaidOut);
+    };
+  }, [file?.id, file?.format]);
 
   useEffect(() => () => {
     // HMR can preserve a stale state value across renderer updates; guard cleanup
@@ -145,7 +184,11 @@ export function PersonalSlideRenderer({
             limits: { maxUncompressedSize: 256 * 1024 * 1024, maxEntries: 12_000 },
             slideshow: { first: slidePosition, nav: false, showSlideNumber: false, autoplay: false, loop: false, transition: "none" },
           }}
-          onLoad={(presentationData) => onSlideCount?.(presentationData.slides.length)}
+          onLoad={(presentationData) => {
+            pptxDimensionsRef.current = { width: presentationData.width, height: presentationData.height };
+            onSlideCount?.(presentationData.slides.length);
+            requestAnimationFrame(fitPptxSlide);
+          }}
           onError={(reason) => setError(reason.message)}
         />}
   </div>;

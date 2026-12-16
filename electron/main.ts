@@ -8,7 +8,8 @@ import { resolveServerUrl, SYNC_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from "./
 import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./sync";
 import { downloadAppUpdate, startAutoUpdate, type AppUpdateState } from "./updater";
 
-type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows" | "custom";
+type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep";
+type StandbyMode = "wallpaper" | "notice";
 type ProjectionFont = "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
 type PersonalPresentationFormat = "pdf" | "pptx";
 type SelectedPersonalPresentation = { id: string; name: string; format: PersonalPresentationFormat; path: string };
@@ -34,6 +35,13 @@ type ProjectionState = {
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
   slideBackgroundSource: SlideBackgroundSource;
+  projectionTemplate: "classic" | "red-title-strip";
+  standbyMode: StandbyMode;
+  standbyNoticeId: string | null;
+  standbyNoticeName: string | null;
+  standbyNoticeFormat: PersonalPresentationFormat | null;
+  standbyNoticePosition: number;
+  standbyNoticeSlideCount: number;
   projectionFont: ProjectionFont;
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
@@ -53,7 +61,7 @@ let projectionState: ProjectionState = {
   songTitle: null, slidePosition: null, slideCount: null,
   bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
   personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null,
-  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionFont: "Segoe UI",
+  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
   songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
 };
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -124,25 +132,6 @@ function assertOperatorOrProjection(event: Electron.IpcMainInvokeEvent) {
   }
 }
 
-function readCustomBackgroundDataUrl() {
-  if (!database) return null;
-  const setting = database.prepare(
-    "SELECT value_json FROM settings WHERE key='projection_background'",
-  ).get() as { value_json: string } | undefined;
-  if (!setting) return null;
-  try {
-    const relativePath = JSON.parse(setting.value_json) as unknown;
-    if (typeof relativePath !== "string") return null;
-    const userDataPath = app.getPath("userData");
-    const assetsPath = path.resolve(userDataPath, "assets");
-    const absolutePath = path.resolve(userDataPath, relativePath);
-    if (!absolutePath.startsWith(`${assetsPath}${path.sep}`)) return null;
-    return readImageDataUrl(absolutePath);
-  } catch {
-    return null;
-  }
-}
-
 function readSlideBackgroundSource(): SlideBackgroundSource {
   if (!database) return "church";
   const setting = database.prepare(
@@ -151,12 +140,40 @@ function readSlideBackgroundSource(): SlideBackgroundSource {
   if (setting) {
     try {
       const source = JSON.parse(setting.value_json) as unknown;
-      if (source === "church" || source === "blue-night" || source === "blue-ocean" || source === "blue-deep" || source === "windows" || source === "custom") return source;
+      if (source === "church" || source === "blue-night" || source === "blue-ocean" || source === "blue-deep") return source;
     } catch {
       return "church";
     }
   }
-  return readCustomBackgroundDataUrl() ? "custom" : "church";
+  return "church";
+}
+
+function readSetting(key: string): unknown {
+  if (!database) return null;
+  const setting = database.prepare("SELECT value_json FROM settings WHERE key=?").get(key) as { value_json: string } | undefined;
+  if (!setting) return null;
+  try { return JSON.parse(setting.value_json) as unknown; } catch { return null; }
+}
+
+function writeSetting(key: string, value: unknown) {
+  if (!database) throw new Error("Banco local indisponível");
+  database.prepare(`INSERT INTO settings(key,value_json) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`).run(key, JSON.stringify(value));
+}
+
+function readProjectionTemplate(): ProjectionState["projectionTemplate"] {
+  return "red-title-strip";
+}
+
+function readStandbyMode(): StandbyMode {
+  return readSetting("standby_mode") === "notice" ? "notice" : "wallpaper";
+}
+
+function readStandbyNotice() {
+  const saved = readSetting("standby_notice") as { id?: unknown; name?: unknown; format?: unknown; filename?: unknown; slidePosition?: unknown; slideCount?: unknown } | null;
+  if (!saved || typeof saved.id !== "string" || typeof saved.filename !== "string" || typeof saved.name !== "string" || (saved.format !== "pdf" && saved.format !== "pptx")) return null;
+  const storedPath = path.resolve(app.getPath("userData"), "standby", path.basename(saved.filename));
+  if (!storedPath.startsWith(`${path.resolve(app.getPath("userData"), "standby")}${path.sep}`) || !fs.existsSync(storedPath)) return null;
+  return { id: saved.id, name: saved.name, format: saved.format as PersonalPresentationFormat, path: storedPath, slidePosition: typeof saved.slidePosition === "number" ? Math.max(1, saved.slidePosition) : 1, slideCount: typeof saved.slideCount === "number" ? Math.max(1, saved.slideCount) : 1 };
 }
 
 function readProjectionFont(): ProjectionFont {
@@ -176,8 +193,6 @@ function readProjectionFont(): ProjectionFont {
 
 function resolveSlideBackground(source: SlideBackgroundSource) {
   if (source === "church") return projectionState.songBackgroundDataUrl;
-  if (source === "windows") return projectionState.backgroundDataUrl;
-  if (source === "custom") return readCustomBackgroundDataUrl();
   return null;
 }
 
@@ -190,7 +205,7 @@ function readImageDataUrl(imagePath: string) {
     const extension = path.extname(imagePath).toLowerCase();
     const mimeByExtension: Record<string, string> = {
       ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-      ".webp": "image/webp", ".bmp": "image/bmp",
+      ".webp": "image/webp", ".bmp": "image/bmp", ".gif": "image/gif",
       ".svg": "image/svg+xml",
     };
     const mime = image.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
@@ -740,18 +755,63 @@ function registerIpc() {
   ipcMain.handle("personal:read", async (event, id: unknown) => {
     assertOperatorOrProjection(event);
     const selected = selectedPersonalPresentation;
-    if (typeof id !== "string" || !selected || id !== selected.id) {
+    const standbyNotice = readStandbyNotice();
+    const file = typeof id === "string" && selected?.id === id ? selected
+      : typeof id === "string" && standbyNotice?.id === id ? standbyNotice : null;
+    if (!file) {
       throw new Error("Este arquivo não está mais selecionado em Estudos.");
     }
-    if (projectionState.contentType === "personal" && projectionState.personalPresentationId !== id) {
+    if (projectionState.contentType === "personal" && projectionState.personalPresentationId !== id && projectionState.standbyNoticeId !== id) {
       throw new Error("O arquivo selecionado é diferente do que está projetado.");
     }
-    const details = await fs.promises.stat(selected.path);
+    const details = await fs.promises.stat(file.path);
     if (!details.isFile() || details.size > 120 * 1024 * 1024) {
       throw new Error("O arquivo não está mais disponível ou excede o limite de 120 MB.");
     }
-    const bytes = await fs.promises.readFile(selected.path);
-    return { id: selected.id, name: selected.name, format: selected.format, bytes: new Uint8Array(bytes) };
+    const bytes = await fs.promises.readFile(file.path);
+    return { id: file.id, name: file.name, format: file.format, bytes: new Uint8Array(bytes) };
+  });
+
+  ipcMain.handle("standby:chooseNotice", async (event) => {
+    assertOperator(event);
+    if (!operatorWindow) throw new Error("Janela do operador indisponível.");
+    const result = await dialog.showOpenDialog(operatorWindow, { title: "Escolher aviso de espera", properties: ["openFile"], filters: [{ name: "Apresentações", extensions: ["pdf", "pptx"] }] });
+    if (result.canceled || result.filePaths.length === 0) return projectionState;
+    const sourcePath = path.resolve(result.filePaths[0]);
+    const extension = path.extname(sourcePath).toLowerCase();
+    if (extension !== ".pdf" && extension !== ".pptx") throw new Error("Escolha um arquivo PDF ou PPTX.");
+    const details = await fs.promises.stat(sourcePath);
+    if (!details.isFile() || details.size < 8 || details.size > 120 * 1024 * 1024) throw new Error("O arquivo precisa ter até 120 MB.");
+    const handle = await fs.promises.open(sourcePath, "r");
+    const signature = Buffer.alloc(1024);
+    let signatureLength: number;
+    try { ({ bytesRead: signatureLength } = await handle.read(signature, 0, signature.length, 0)); }
+    finally { await handle.close(); }
+    const header = signature.subarray(0, signatureLength);
+    const isPdf = extension === ".pdf" && header.includes(Buffer.from("%PDF-"));
+    const isPptx = extension === ".pptx" && header[0] === 0x50 && header[1] === 0x4b;
+    if (!isPdf && !isPptx) throw new Error("O conteúdo não parece corresponder ao formato do arquivo.");
+    const folder = path.join(app.getPath("userData"), "standby");
+    fs.mkdirSync(folder, { recursive: true });
+    const filename = `notice-${randomUUID()}${extension}`;
+    await fs.promises.copyFile(sourcePath, path.join(folder, filename));
+    const notice = { id: randomUUID(), name: path.basename(sourcePath), format: extension === ".pdf" ? "pdf" : "pptx", filename, slidePosition: 1, slideCount: 1 };
+    writeSetting("standby_notice", notice);
+    writeSetting("standby_mode", "notice");
+    projectionState = { ...projectionState, standbyMode: "notice", standbyNoticeId: notice.id, standbyNoticeName: notice.name, standbyNoticeFormat: notice.format as PersonalPresentationFormat, standbyNoticePosition: 1, standbyNoticeSlideCount: 1 };
+    broadcastProjection();
+    return projectionState;
+  });
+
+  ipcMain.handle("standby:setNoticePosition", (event, id: unknown, slidePosition: unknown, slideCount: unknown) => {
+    assertOperator(event);
+    const notice = readStandbyNotice();
+    if (!notice || id !== notice.id || typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1
+      || typeof slideCount !== "number" || !Number.isInteger(slideCount) || slideCount < slidePosition || slideCount > 5000) throw new Error("Slide de aviso inválido.");
+    writeSetting("standby_notice", { id: notice.id, name: notice.name, format: notice.format, filename: path.basename(notice.path), slidePosition, slideCount });
+    projectionState = { ...projectionState, standbyNoticePosition: slidePosition, standbyNoticeSlideCount: slideCount };
+    broadcastProjection();
+    return projectionState;
   });
 
   ipcMain.handle("projection:getState", (event) => {
@@ -828,20 +888,25 @@ function registerIpc() {
 
   ipcMain.handle("settings:setSlideBackground", (event, source: unknown) => {
     assertOperator(event);
-    if (source !== "church" && source !== "blue-night" && source !== "blue-ocean" && source !== "blue-deep" && source !== "windows") throw new Error("Tema de fundo inválido");
-    if (source === "windows" && !projectionState.backgroundDataUrl) {
-      throw new Error("Não foi possível carregar o papel de parede deste dispositivo");
-    }
+    if (source !== "church" && source !== "blue-night" && source !== "blue-ocean" && source !== "blue-deep") throw new Error("Tema de fundo inválido");
     if (!database) throw new Error("Banco local indisponível");
-    database.prepare(
-      `INSERT INTO settings(key,value_json) VALUES('projection_background_source',?)
-       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
-    ).run(JSON.stringify(source));
+    writeSetting("projection_background_source", source);
     projectionState = {
       ...projectionState,
       slideBackgroundSource: source,
       slideBackgroundDataUrl: resolveSlideBackground(source),
     };
+    broadcastProjection();
+    return projectionState;
+  });
+
+  ipcMain.handle("settings:setStandbyMode", (event, mode: unknown) => {
+    assertOperator(event);
+    if (mode !== "wallpaper" && mode !== "notice") throw new Error("Modo de espera inválido");
+    if (mode === "notice" && !readStandbyNotice()) throw new Error("Escolha primeiro um slide de aviso na aba Templates.");
+    writeSetting("standby_mode", mode);
+    const notice = readStandbyNotice();
+    projectionState = { ...projectionState, standbyMode: mode, standbyNoticeId: notice?.id ?? null, standbyNoticeName: notice?.name ?? null, standbyNoticeFormat: notice?.format ?? null, standbyNoticePosition: notice?.slidePosition ?? 1, standbyNoticeSlideCount: notice?.slideCount ?? 1 };
     broadcastProjection();
     return projectionState;
   });
@@ -855,47 +920,6 @@ function registerIpc() {
        ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
     ).run(JSON.stringify(font));
     projectionState = { ...projectionState, projectionFont: font };
-    broadcastProjection();
-    return projectionState;
-  });
-
-  ipcMain.handle("settings:chooseBackground", async (event) => {
-    assertOperator(event);
-    if (!database || !operatorWindow) throw new Error("App indisponível");
-    const result = await dialog.showOpenDialog(operatorWindow, {
-      title: "Escolher fundo da projeção",
-      properties: ["openFile"],
-      filters: [{ name: "Imagens", extensions: ["png", "jpg", "jpeg", "webp"] }],
-    });
-    if (result.canceled || result.filePaths.length === 0) return projectionState;
-    const sourcePath = result.filePaths[0];
-    const extension = path.extname(sourcePath).toLowerCase();
-    if (![".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
-      throw new Error("Formato de imagem não suportado");
-    }
-    if (fs.statSync(sourcePath).size > 25 * 1024 * 1024) {
-      throw new Error("A imagem deve ter no máximo 25 MB");
-    }
-    const assetsPath = path.join(app.getPath("userData"), "assets");
-    fs.mkdirSync(assetsPath, { recursive: true });
-    const storedName = `projection-background-${randomUUID()}${extension}`;
-    const destinationPath = path.join(assetsPath, storedName);
-    fs.copyFileSync(sourcePath, destinationPath);
-    const relativePath = path.posix.join("assets", storedName);
-    database.prepare(
-      `INSERT INTO settings(key,value_json) VALUES('projection_background',?)
-       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
-    ).run(JSON.stringify(relativePath));
-    const backgroundDataUrl = readCustomBackgroundDataUrl();
-    database.prepare(
-      `INSERT INTO settings(key,value_json) VALUES('projection_background_source',?)
-       ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`,
-    ).run(JSON.stringify("custom"));
-    projectionState = {
-      ...projectionState,
-      slideBackgroundDataUrl: backgroundDataUrl,
-      slideBackgroundSource: "custom",
-    };
     broadcastProjection();
     return projectionState;
   });
@@ -922,6 +946,14 @@ app.whenReady().then(async () => {
   projectionState.backgroundSource = projectionState.backgroundDataUrl ? "windows" : null;
   projectionState.slideBackgroundSource = readSlideBackgroundSource();
   projectionState.slideBackgroundDataUrl = resolveSlideBackground(projectionState.slideBackgroundSource);
+  projectionState.projectionTemplate = readProjectionTemplate();
+  projectionState.standbyMode = readStandbyMode();
+  const standbyNotice = readStandbyNotice();
+  projectionState.standbyNoticeId = standbyNotice?.id ?? null;
+  projectionState.standbyNoticeName = standbyNotice?.name ?? null;
+  projectionState.standbyNoticeFormat = standbyNotice?.format ?? null;
+  projectionState.standbyNoticePosition = standbyNotice?.slidePosition ?? 1;
+  projectionState.standbyNoticeSlideCount = standbyNotice?.slideCount ?? 1;
   projectionState.projectionFont = readProjectionFont();
   registerIpc();
   createOperatorWindow();

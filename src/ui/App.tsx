@@ -24,6 +24,13 @@ function isGroupSong(title: string) {
   return /^GL\s*-\s*/i.test(title);
 }
 
+function slideBackgroundLabel(source: ProjectionState["slideBackgroundSource"]) {
+  if (source === "church") return "Padrão";
+  if (source === "blue-night") return "Azul noturno";
+  if (source === "blue-ocean") return "Azul oceano";
+  return "Azul profundo";
+}
+
 function SongTextContent({ text, projected = false }: { text: string; projected?: boolean }) {
   const lines = text.split("\n");
   const isChorus = lines.some(isChorusLabel);
@@ -52,6 +59,7 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
 
 function ProjectionCanvas({ state }: { state: ProjectionState }) {
   const live = state.mode === "CONTENT" && (state.contentType === "personal" ? Boolean(state.personalPresentationId) : Boolean(state.text));
+  const standbyNotice = !live && state.mode === "STANDBY" && state.standbyMode === "notice" && state.standbyNoticeId && state.standbyNoticeFormat;
   const background = live ? state.slideBackgroundDataUrl : state.backgroundDataUrl;
   const titleWords = state.songTitle?.trim().split(/\s+/) ?? [];
   const titleFirstWord = titleWords[0] ?? "";
@@ -90,11 +98,14 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     return () => observer.disconnect();
   }, [live, state.text, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" ? " personal-projection-canvas" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background, live && state.slideBackgroundSource === "church" && state.contentType !== "personal"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" || standbyNotice ? " personal-projection-canvas" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background, live && state.slideBackgroundSource === "church" && state.contentType !== "personal"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+    {standbyNotice && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
     {live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
       ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
       : live ? <>
-      {state.songTitle && <div className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
+      {state.contentType === "song" && state.songTitle
+        ? <div className="projected-title-strip"><span>LOUVOR</span><strong>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
+        : state.songTitle && <div className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
         {state.songNumber !== null ? <>
           <span className="projected-song-prefix"><span className="projected-song-number">{String(state.songNumber).padStart(2, "0")}</span><span>-</span><span>{titleFirstWord}</span></span>
           {titleRemainder && <strong>{titleRemainder}</strong>}
@@ -115,6 +126,44 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
     </> : null}
   </div>;
+}
+
+function TemplatesPanel({ state, onSelectTheme, onChooseNotice, onSetStandbyMode, onSetNoticePosition }: {
+  state: ProjectionState;
+  onSelectTheme: (source: ProjectionState["slideBackgroundSource"]) => void;
+  onChooseNotice: () => void;
+  onSetStandbyMode: (mode: ProjectionState["standbyMode"]) => void;
+  onSetNoticePosition: (position: number, count: number) => void;
+}) {
+  const [noticePosition, setNoticePosition] = useState(state.standbyNoticePosition);
+  const [noticeCount, setNoticeCount] = useState(state.standbyNoticeSlideCount);
+  useEffect(() => { setNoticePosition(state.standbyNoticePosition); }, [state.standbyNoticeId, state.standbyNoticePosition]);
+  useEffect(() => { setNoticeCount(state.standbyNoticeSlideCount); }, [state.standbyNoticeId, state.standbyNoticeSlideCount]);
+  const themes = [
+    { source: "church" as const, title: "Padrão ICM" },
+    { source: "blue-night" as const, title: "Azul noturno" },
+    { source: "blue-ocean" as const, title: "Azul oceano" },
+    { source: "blue-deep" as const, title: "Azul profundo" },
+  ];
+  return <section className="templates-page">
+    <header className="templates-page-heading"><div><div className="eyebrow">APARÊNCIA E TELA DE ESPERA</div><h2>Templates</h2><p>Escolha o fundo dos slides e defina o aviso que ficará na tela auxiliar durante a espera.</p></div></header>
+    <section className="templates-section"><div className="templates-section-title"><div><h3>Temas de projeção</h3><p>A tarja vermelha com o título do louvor é fixa e aparece sobre qualquer tema.</p></div><span className="template-current">Ativo: {slideBackgroundLabel(state.slideBackgroundSource)}</span></div>
+      <div className="templates-theme-grid">{themes.map((theme) => <button key={theme.source} className={`theme-gallery-card${state.slideBackgroundSource === theme.source ? " selected" : ""}`} onClick={() => onSelectTheme(theme.source)} title={`Usar ${theme.title}`}>
+        <span className={`template-background-sample${theme.source === "church" ? " church-sample" : ` slide-theme-${theme.source}`}`}><b className="template-sample-label">{theme.source === "church" ? "PADRÃO ICM" : "AZUL"}</b>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
+        <span className="theme-gallery-card-label">{theme.title}</span>{state.slideBackgroundSource === theme.source && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
+      </button>)}</div>
+    </section>
+    <section className="templates-section standby-template-section"><div className="templates-section-title"><div><h3>Template da tela de espera</h3><p>O aviso escolhido fica salvo neste dispositivo; o papel de parede do notebook continua disponível.</p></div><button className="personal-select-button" onClick={onChooseNotice}>Escolher aviso</button></div>
+      <div className="template-choice-row">
+        <button className={`template-choice${state.standbyMode === "wallpaper" ? " selected" : ""}`} onClick={() => onSetStandbyMode("wallpaper")}><span className="standby-wallpaper-sample">PAPEL DE PAREDE</span><strong>Papel de parede do notebook</strong></button>
+        <button className={`template-choice${state.standbyMode === "notice" ? " selected" : ""}`} disabled={!state.standbyNoticeId} onClick={() => onSetStandbyMode("notice")}><span className="standby-notice-sample">AVISO</span><strong>{state.standbyNoticeName ?? "Nenhum aviso selecionado"}</strong></button>
+      </div>
+      {state.standbyNoticeId && state.standbyNoticeFormat && <div className="standby-notice-editor">
+        <div className="standby-notice-preview"><PersonalSlideRenderer key={`template-notice:${state.standbyNoticeId}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso", format: state.standbyNoticeFormat }} slidePosition={noticePosition} onSlideCount={(count) => { setNoticeCount(count); if (state.standbyNoticeSlideCount !== count) onSetNoticePosition(noticePosition, count); }} /></div>
+        <div className="standby-notice-controls"><button disabled={noticePosition <= 1} onClick={() => { const next = Math.max(1, noticePosition - 1); setNoticePosition(next); onSetNoticePosition(next, noticeCount); }}>‹</button><span>Slide {noticePosition} de {noticeCount}</span><button disabled={noticePosition >= noticeCount} onClick={() => { const next = Math.min(noticeCount, noticePosition + 1); setNoticePosition(next); onSetNoticePosition(next, noticeCount); }}>›</button></div>
+      </div>}
+    </section>
+  </section>;
 }
 
 function StanzaPreviewCard({
@@ -188,7 +237,7 @@ export function App() {
     songTitle: null, slidePosition: null, slideCount: null, bibleBookId: null,
     bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
     personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null, backgroundDataUrl: null,
-    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionFont: "Segoe UI",
+    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -201,12 +250,11 @@ export function App() {
   const [closeConfirmationOpen, setCloseConfirmationOpen] = useState(false);
   const [closeAfterAppUpdateDownload, setCloseAfterAppUpdateDownload] = useState(false);
   const [appUpdateCloseError, setAppUpdateCloseError] = useState(false);
-  const [backgroundModalOpen, setBackgroundModalOpen] = useState(false);
   const [fontModalOpen, setFontModalOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedSong, setSelectedSong] = useState<SongDetails | null>(null);
   const [selectedPosition, setSelectedPosition] = useState(1);
-  const [libraryMode, setLibraryMode] = useState<"songs" | "bible" | "personal">("songs");
+  const [libraryMode, setLibraryMode] = useState<"songs" | "bible" | "personal" | "templates">("songs");
   const [personalPresentation, setPersonalPresentation] = useState<PersonalPresentation | null>(null);
   const [personalSlidePosition, setPersonalSlidePosition] = useState(1);
   const [personalSlideCount, setPersonalSlideCount] = useState(0);
@@ -462,9 +510,8 @@ export function App() {
         respondToCloseConfirmation(false);
         return;
       }
-      if (event.key === "Escape" && (backgroundModalOpen || fontModalOpen)) {
+      if (event.key === "Escape" && fontModalOpen) {
         event.preventDefault();
-        setBackgroundModalOpen(false);
         setFontModalOpen(false);
         return;
       }
@@ -503,7 +550,7 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [selectedSong, selectedPosition, state.mode, state.contentType, state.songId, state.bibleVerseNumbers.join(","), libraryMode, multiSelectionEnabled, bibleMultiSelectionStatic, backgroundModalOpen, fontModalOpen, closeConfirmationOpen]);
+  }, [selectedSong, selectedPosition, state.mode, state.contentType, state.songId, state.bibleVerseNumbers.join(","), libraryMode, multiSelectionEnabled, bibleMultiSelectionStatic, fontModalOpen, closeConfirmationOpen]);
 
   async function selectSong(id: string) {
     try {
@@ -671,22 +718,28 @@ export function App() {
     setSelectedMultiVerses([...selectedMultiVerses, verse]);
   }
 
-  async function selectSlideBackground(source: "church" | "blue-night" | "blue-ocean" | "blue-deep" | "windows") {
+  async function selectSlideBackground(source: ProjectionState["slideBackgroundSource"]) {
     try {
       setState(await window.projectionApp.setSlideBackground(source));
-      setBackgroundModalOpen(false);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível alterar o fundo dos slides.");
     }
   }
 
-  async function chooseCustomSlideBackground() {
-    try {
-      setState(await window.projectionApp.chooseBackground());
-      setBackgroundModalOpen(false);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Não foi possível carregar a imagem escolhida.");
-    }
+  async function selectStandbyMode(mode: ProjectionState["standbyMode"]) {
+    try { setState(await window.projectionApp.setStandbyMode(mode)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível alterar a tela de espera."); }
+  }
+
+  async function chooseStandbyNotice() {
+    try { setState(await window.projectionApp.chooseStandbyNotice()); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível escolher o aviso."); }
+  }
+
+  async function setNoticePosition(position: number, count: number) {
+    if (!state.standbyNoticeId) return;
+    try { setState(await window.projectionApp.setStandbyNoticePosition(state.standbyNoticeId, position, count)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível salvar o slide de espera."); }
   }
 
   async function selectProjectionFont(font: ProjectionState["projectionFont"]) {
@@ -729,15 +782,15 @@ export function App() {
   }
 
   return (
-    <main className={`operator-app${libraryMode === "bible" ? " bible-mode" : ""}${libraryMode === "personal" ? " personal-mode" : ""}`}>
+    <main className={`operator-app${libraryMode === "bible" ? " bible-mode" : ""}${libraryMode === "personal" ? " personal-mode" : ""}${libraryMode === "templates" ? " templates-mode" : ""}`}>
       <header className="topbar">
         <div className="brand"><img className="brand-symbol" src={appIconUrl} alt="" aria-hidden="true" /><span className="brand-copy"><span className="brand-name">PROJEÇÃO<span className="brand-light"> IGREJA</span></span><small className="brand-version">v{packageInfo.version}</small></span></div>
         <nav className="top-nav" aria-label="Biblioteca">
           <button className={`nav-item${libraryMode === "songs" ? " active" : ""}`} disabled={personalProjectionActive} onClick={() => setLibraryMode("songs")}><span>♫</span> Louvores <span className="nav-count song-count-tag">{bootstrap?.songCount ?? "—"}</span>{personalProjectionActive && <span className="nav-lock" title="Louvores bloqueados durante Estudos">🔒</span>}</button>
           <button className={`nav-item${libraryMode === "bible" ? " active" : ""}`} disabled={songProjectionActive || personalProjectionActive} onClick={() => setLibraryMode("bible")}><span className="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.2C9.4 4.7 6.4 4.5 3 5.4v13c3.4-.9 6.4-.7 9 1m0-13.2c2.6-1.5 5.6-1.7 9-0.8v13c-3.4-.9-6.4-.7-9 1m0-13.2v13.2"/><path d="M6.3 8.4c1.1-.2 2.2-.1 3.2.2m5 0c1-.3 2.1-.4 3.2-.2"/></svg></span> Bíblia <span className="nav-count bible-count-tag">{bootstrap?.books.length ?? 66}</span>{(songProjectionActive || personalProjectionActive) && <span className="nav-lock" title="Bíblia bloqueada durante esta projeção">🔒</span>}</button>
           <button className={`nav-item${libraryMode === "personal" ? " active" : ""}`} disabled={songProjectionActive || personalProjectionActive} onClick={() => setLibraryMode("personal")}><span className="nav-icon studies-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4.5h16v12H4zM9 20h6M12 16.5V20"/><path d="m10 8.2 5 2.3-5 2.3z"/></svg></span> Estudos{(songProjectionActive || personalProjectionActive) && <span className="nav-lock" title="Estudos bloqueados durante esta projeção">🔒</span>}</button>
+          <button className={`nav-item${libraryMode === "templates" ? " active" : ""}`} onClick={() => setLibraryMode("templates")}><span aria-hidden="true">▧</span> Templates</button>
           <div className="top-appearance-actions" aria-label="Personalização da projeção">
-            <button className="background-button" title="Escolher o fundo usado nos louvores e na Bíblia projetados" onClick={() => setBackgroundModalOpen(true)}>Imagem de fundo</button>
             <button className="background-button" title="Escolher a fonte usada nos louvores e na Bíblia projetados" onClick={() => setFontModalOpen(true)}>Fontes</button>
           </div>
         </nav>
@@ -787,8 +840,8 @@ export function App() {
 
         <section className={`library-panel${libraryMode === "bible" ? " bible-panel" : ""}`}>
           <div className="eyebrow">PAINEL DO OPERADOR</div>
-          <h1>{libraryMode === "songs" ? "Louvores" : libraryMode === "bible" ? "Bíblia" : "Estudos"}</h1>
-          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : libraryMode === "bible" ? "Escolha livro, capítulo e versículo. Use ▶ ao lado do versículo para projetar." : "Abra um PDF ou PPTX do computador, confira cada slide e projete quando estiver pronto."}</p>
+          <h1>{libraryMode === "songs" ? "Louvores" : libraryMode === "bible" ? "Bíblia" : libraryMode === "personal" ? "Estudos" : "Templates"}</h1>
+          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : libraryMode === "bible" ? "Escolha livro, capítulo e versículo. Use ▶ ao lado do versículo para projetar." : libraryMode === "personal" ? "Abra um PDF ou PPTX do computador, confira cada slide e projete quando estiver pronto." : "Escolha os temas dos slides e o aviso que aparece durante a espera."}</p>
           {libraryMode === "songs" ? <>
           <div className="search-area">
             <label className="search-box">
@@ -896,7 +949,7 @@ export function App() {
                 {!projectionLocked ? <button className="bible-verse-project" aria-label={`Projetar ${multiSelectionEnabled && selectedMultiVerses.length > 0 ? `${selectedMultiVerses.length} versículos selecionados` : `versículo ${verse.verse}`}`} title={multiSelectionEnabled && selectedMultiVerses.length > 0 ? `Projetar versículos ${[...selectedMultiVerses].sort((a, b) => a - b).join(", ")}` : `Projetar versículo ${verse.verse}`} onClick={(event) => { event.stopPropagation(); void projectBibleVerse(verse.verse); }}><span className="play-pulse">▶</span></button> : <span className="bible-verse-action-placeholder" aria-hidden="true" />}
               </article>)}
             </div>
-          </div> : <PersonalSlidesPanel
+          </div> : libraryMode === "personal" ? <PersonalSlidesPanel
             presentation={personalPresentation}
             slidePosition={personalSlidePosition}
             slideCount={personalSlideCount}
@@ -912,6 +965,11 @@ export function App() {
             onProject={() => void startPersonalProjection()}
             onSlideCount={setPersonalSlideCount}
             SlideRenderer={PersonalSlideRenderer}
+          /> : <TemplatesPanel state={state}
+            onSelectTheme={(source) => { void selectSlideBackground(source); }}
+            onChooseNotice={() => void chooseStandbyNotice()}
+            onSetStandbyMode={(mode) => { void selectStandbyMode(mode); }}
+            onSetNoticePosition={(position, count) => { void setNoticePosition(position, count); }}
           />}
           {error && <p className="error-banner">{error}</p>}
         </section>
@@ -924,7 +982,7 @@ export function App() {
           </div>
           <div className="projection-status-card">
             <div className="background-status">
-              <span>Fundo dos slides: {state.slideBackgroundSource === "church" ? "Padrão" : state.slideBackgroundSource === "blue-night" ? "Azul noturno" : state.slideBackgroundSource === "blue-ocean" ? "Azul oceano" : state.slideBackgroundSource === "blue-deep" ? "Azul profundo" : state.slideBackgroundSource === "windows" ? "Papel de parede do Windows" : "Imagem personalizada"}</span>
+              <span>Fundo dos slides: {slideBackgroundLabel(state.slideBackgroundSource)}</span>
               <span>Fonte: {state.projectionFont === "Segoe UI" ? "Padrão" : state.projectionFont}</span>
             </div>
           </div>
@@ -937,38 +995,6 @@ export function App() {
           <p className="privacy-note">OFFLINE&nbsp; · &nbsp;CONTEÚDO ARMAZENADO NO DISPOSITIVO</p>
         </aside>
       </div>
-      {backgroundModalOpen && <div className="background-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setBackgroundModalOpen(false); }}>
-        <section className="background-modal" role="dialog" aria-modal="true" aria-labelledby="background-modal-title">
-          <div className="background-modal-heading"><div><div className="eyebrow">APARÊNCIA DOS SLIDES</div><h2 id="background-modal-title">Escolha o fundo da projeção</h2><p>Essa escolha vale somente para os slides. A tela de espera permanece igual.</p></div><button className="modal-close" aria-label="Fechar" onClick={() => setBackgroundModalOpen(false)}>×</button></div>
-          <div className="background-options">
-            <button className={`background-option${state.slideBackgroundSource === "church" ? " selected" : ""}`} onClick={() => void selectSlideBackground("church")}>
-              <span className="background-option-preview" style={backgroundStyle(state.songBackgroundDataUrl)}><span>ICM</span>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
-              <span className="background-option-copy"><strong>Padrão</strong><small>Fundo azul oficial da igreja</small></span>
-              <span className="background-option-check">{state.slideBackgroundSource === "church" ? "✓" : ""}</span>
-            </button>
-            {([
-              ["blue-night", "Azul noturno", "Azul escuro com degradê suave"],
-              ["blue-ocean", "Azul oceano", "Azul médio inspirado no mar"],
-              ["blue-deep", "Azul profundo", "Azul intenso com contraste alto"],
-            ] as const).map(([source, title, description]) => <button key={source} className={`background-option${state.slideBackgroundSource === source ? " selected" : ""}`} onClick={() => void selectSlideBackground(source)}>
-              <span className={`background-option-preview slide-theme-${source}`}><span>ICM</span>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
-              <span className="background-option-copy"><strong>{title}</strong><small>{description}</small></span>
-              <span className="background-option-check">{state.slideBackgroundSource === source ? "✓" : ""}</span>
-            </button>)}
-            <button className={`background-option${state.slideBackgroundSource === "windows" ? " selected" : ""}`} disabled={!state.backgroundDataUrl} onClick={() => void selectSlideBackground("windows")}>
-              <span className="background-option-preview" style={backgroundStyle(state.backgroundDataUrl)}><span>DESKTOP</span>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
-              <span className="background-option-copy"><strong>Papel de parede do dispositivo</strong><small>Usa o fundo atual do Windows</small></span>
-              <span className="background-option-check">{state.slideBackgroundSource === "windows" ? "✓" : ""}</span>
-            </button>
-            <button className={`background-option${state.slideBackgroundSource === "custom" ? " selected" : ""}`} onClick={() => void chooseCustomSlideBackground()}>
-              <span className="background-option-preview custom-background-preview" style={state.slideBackgroundSource === "custom" ? backgroundStyle(state.slideBackgroundDataUrl) : undefined}><span>＋</span>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
-              <span className="background-option-copy"><strong>Escolher uma imagem</strong><small>{state.slideBackgroundSource === "custom" ? "Clique para trocar a imagem personalizada" : "Selecione uma imagem deste dispositivo"}</small></span>
-              <span className="background-option-check">{state.slideBackgroundSource === "custom" ? "✓" : ""}</span>
-            </button>
-          </div>
-          <div className="background-modal-footer"><span>O fundo escolhido será usado em louvores e passagens bíblicas.</span><button onClick={() => setBackgroundModalOpen(false)}>Fechar</button></div>
-        </section>
-      </div>}
       {fontModalOpen && <div className="background-modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) setFontModalOpen(false); }}>
         <section className="background-modal font-modal" role="dialog" aria-modal="true" aria-labelledby="font-modal-title">
           <div className="background-modal-heading"><div><div className="eyebrow">APARÊNCIA DOS SLIDES</div><h2 id="font-modal-title">Escolha a fonte</h2><p>A fonte selecionada aparece igual na prévia e na tela de projeção.</p></div><button className="modal-close" aria-label="Fechar" onClick={() => setFontModalOpen(false)}>×</button></div>
