@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { resolveServerUrl, SYNC_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from "./config";
 import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./sync";
-import { downloadAppUpdate, startAutoUpdate, type AppUpdateState } from "./updater";
+import { downloadAppUpdate, installDownloadedAppUpdate, startAutoUpdate, type AppUpdateState } from "./updater";
 
 type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep";
 type StandbyMode = "wallpaper" | "notice";
@@ -697,6 +697,14 @@ function registerIpc() {
     assertOperator(event);
     await downloadAppUpdate();
     return currentSyncStatus();
+  });
+
+  ipcMain.handle("app:updateInstall", (event) => {
+    assertOperator(event);
+    if (appUpdateState !== "ready") throw new Error("A atualização ainda não terminou de baixar.");
+    closeConfirmationOpen = false;
+    allowOperatorClose = true;
+    installDownloadedAppUpdate();
   });
 
   ipcMain.handle("personal:choose", async (event) => {

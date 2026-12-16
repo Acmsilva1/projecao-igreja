@@ -456,7 +456,7 @@ export function App() {
     const timer = window.setTimeout(() => {
       setCloseAfterAppUpdateDownload(false);
       setCloseConfirmationOpen(false);
-      void window.projectionApp.confirmClose(true);
+      void window.projectionApp.installAppUpdate();
     }, 700);
     return () => window.clearTimeout(timer);
   }, [closeAfterAppUpdateDownload, appUpdateState]);
@@ -476,7 +476,17 @@ export function App() {
       return;
     }
     setCloseConfirmationOpen(false);
+    if (closeFlowHasAppUpdate && appUpdateState === "ready") {
+      void window.projectionApp.installAppUpdate();
+      return;
+    }
     void window.projectionApp.confirmClose(shouldClose);
+  }
+
+  function startApplicationUpdate() {
+    setCloseAfterAppUpdateDownload(true);
+    setAppUpdateCloseError(false);
+    void downloadApplicationUpdate(true);
   }
 
   async function retryInitialSync() {
@@ -813,9 +823,9 @@ export function App() {
         {showAppUpdateNotice && <section className="update-card app-update-card">
           <div className="update-card-copy">
             <strong>{appUpdateState === "available" ? "Nova versão do app disponível" : appUpdateState === "downloading" ? "Baixando atualização do app" : "Nova versão pronta para instalar"}</strong>
-            <span>{appUpdateState === "available" ? "Baixe quando quiser; a instalação acontece ao fechar o app." : appUpdateState === "downloading" ? "O app continua funcionando. A instalação será ao fechar." : "A atualização será instalada quando você fechar o app."}</span>
+            <span>{appUpdateState === "available" ? "Baixe agora; ao terminar, o app instala a nova versão e reabre." : appUpdateState === "downloading" ? "O download está em andamento. O app reinicia assim que terminar." : "Download concluído. Preparando a instalação e a reabertura do app."}</span>
           </div>
-          {appUpdateState === "available" ? <button className="update-action" onClick={() => void downloadApplicationUpdate()}>Baixar atualização</button> : <div className="update-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={appUpdateProgress ?? (appUpdateState === "ready" ? 100 : undefined)}>
+          {appUpdateState === "available" ? <button className="update-action" onClick={startApplicationUpdate}>Atualizar agora</button> : <div className="update-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={appUpdateProgress ?? (appUpdateState === "ready" ? 100 : undefined)}>
             <span className={appUpdateProgress == null && appUpdateState !== "ready" ? "indeterminate" : ""} style={appUpdateProgress == null && appUpdateState !== "ready" ? undefined : { width: `${appUpdateProgress ?? 100}%` }} />
           </div>}
           {appUpdateState === "downloading" && appUpdateProgress != null && <small>{appUpdateProgress}%</small>}

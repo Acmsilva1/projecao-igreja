@@ -67,7 +67,7 @@ Ao detectar conteúdo novo, o app oferece **Atualizar dados** com progresso vis�
 
 ### Aplicativo (versão)
 
-O canal é verificado ao abrir e periodicamente. Ao fechar, se houver atualização disponível, a confirmação oferece atualizar ou continuar usando. Ao confirmar **Sim, atualizar**, o aplicativo permanece aberto enquanto baixa e mostra o progresso; só então fecha e instala/reinicia. É necessário manter a internet conectada até a conclusão. O app não instala uma atualização do executável no meio da projeção sem a ação do operador.
+O canal é verificado ao abrir e periodicamente. Ao clicar em **Atualizar agora**, o aplicativo permanece aberto, mostra o progresso e, ao concluir o download, inicia a instalação e reabre na nova versão. Ao fechar a janela durante um download, confirme **Sim, atualizar** para aguardar o término antes da instalação e reabertura. É necessário manter a internet conectada até a conclusão. O app não instala uma atualização do executável no meio da projeção sem a ação do operador.
 
 ## 8. Resolução de problemas
 

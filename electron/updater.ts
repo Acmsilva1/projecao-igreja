@@ -54,3 +54,11 @@ export async function downloadAppUpdate() {
     throw error;
   }
 }
+
+export function installDownloadedAppUpdate() {
+  if (!app.isPackaged || process.env.PORTABLE_EXECUTABLE_DIR) {
+    throw new Error("Instalação automática da atualização indisponível nesta instalação.");
+  }
+  if (currentState !== "ready") throw new Error("A atualização ainda não terminou de baixar.");
+  autoUpdater.quitAndInstall(false, true);
+}

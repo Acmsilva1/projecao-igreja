@@ -67,6 +67,7 @@ type SyncStatusInfo = {
 interface Window {
   projectionApp: {
     confirmClose: (shouldClose: boolean) => Promise<void>;
+    installAppUpdate: () => Promise<void>;
     onRequestCloseConfirmation: (callback: () => void) => () => void;
     bootstrap: () => Promise<{
       books: Array<{ id: string; name: string; abbreviation: string; canonical_order: number }>;

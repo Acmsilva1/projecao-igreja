@@ -1,7 +1,7 @@
 # Checkpoint — Projeção Igreja
 
 Data: 16/12/2026
-Estado: release 1.0.5 publicada no servidor de updates, com Templates de projeção/espera, ajuste de escala para Estudos e instalador único atual. Semente local e banco mestre estão na versão SQLite v5, com 757 louvores, 3.067 estrofes e integridade confirmada.
+Estado: release 1.0.6 preparada para corrigir a instalação automática da atualização do app após o download, com reinício na nova versão. A release 1.0.5 anterior está no servidor de updates. Semente local e banco mestre estão na versão SQLite v5, com 757 louvores, 3.067 estrofes e integridade confirmada.
 
 > Para o estado funcional e instruções atualizadas, consulte [README.md](README.md) e [Manual de operação](docs/MANUAL-OPERACAO.md). As seções históricas abaixo registram a origem e a validação das fontes; as etapas de MVP já concluídas não são pendências atuais.
 
@@ -35,7 +35,7 @@ A coletânea é oficial e já define a estrutura de projeção. Cada número/tí
 - Bíblia possui filtros por livro/capítulo/versículo, seleção individual por play e multisseleção de até três versículos distintos. Multisseleção projeta seleção estática; setas não alteram esse conteúdo.
 - Exclusão mútua de projeção: somente louvor ou Bíblia pode estar ao vivo. Durante Bíblia ao vivo, louvores podem ser preparados, mas o play é bloqueado; durante louvor ao vivo, Bíblia e preparação são bloqueadas.
 - Tema de fundo e fonte são selecionados no cabeçalho e aplicam-se aos dois tipos de slide. Standby usa papel de parede do Windows sem texto sobreposto; janela auxiliar somente em monitor externo.
-- Sync de dados e atualização do executável são fluxos separados. Dados atualizados por snapshot validado e troca em standby; app NSIS baixa update com barra visível e só fecha/instala depois da confirmação e conclusão do download. Executável portátil não se autoatualiza.
+- Sync de dados e atualização do executável são fluxos separados. Dados atualizados por snapshot validado e troca em standby; no NSIS, **Atualizar agora** baixa com barra visível, instala ao terminar e reabre o app. Ao fechar durante o download, é preciso confirmar **Sim, atualizar**. Executável portátil não se autoatualiza.
 - Janela de projeção é criada em monitor não principal; sem segundo monitor, não cobre o operador. A UI mostra status dos monitores e saída ao vivo. Sem imagem personalizada, o app lê o papel de parede do Windows pela configuração local e usa o cache transcoded como fallback. Uma imagem PNG/JPG/WEBP escolhida pelo operador prevalece, é copiada para `userData/assets`, salva no SQLite e reaplicada automaticamente.
 - Versão documentada para esta publicação: 1.0.1. `npm test` (8 testes de servidor + 4 de sincronização), `npm run build` e verificação SQL direta da busca numérica foram aprovados localmente antes da preparação final do pacote.
 - Correções de operação pedidas pelo usuário: atalhos Esc/setas, título persistente por estrofe, fundo padrão automático do Windows e opção de imagem local persistida. `node --check scripts/dev.mjs` e `npm run build` passaram; o uso de teclado e imagem ainda precisa ser conferido visualmente no culto/teste com projetor.

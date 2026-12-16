@@ -102,6 +102,7 @@ const api = {
   getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),
   retrySync: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:retry"),
   downloadAppUpdate: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("app:updateDownload"),
+  installAppUpdate: (): Promise<void> => ipcRenderer.invoke("app:updateInstall"),
   onSyncStatus: (callback: (status: SyncStatusInfo) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, status: SyncStatusInfo) => callback(status);
     ipcRenderer.on("sync:status", listener);

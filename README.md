@@ -4,7 +4,7 @@ Aplicativo desktop para operar louvores e Bíblia e projetar o conteúdo em um m
 
 ## Estado atual
 
-- Aplicativo Windows em Electron, React e TypeScript; release desta publicação: **1.0.5**.
+- Aplicativo Windows em Electron, React e TypeScript; release desta publicação: **1.0.6**.
 - Base local SQLite v5: 66 livros, 31.106 versículos, 757 louvores e 3.067 estrofes. O arquivo distribuído está em `data/projecao.sqlite`.
 - O operador e a projeção são janelas separadas. Sem um monitor auxiliar, o app mantém a prévia dentro do operador e não cobre sua tela.
 - O menu nativo do Electron está oculto. O cabeçalho do app mostra marca e versão.
