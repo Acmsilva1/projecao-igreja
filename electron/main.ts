@@ -642,7 +642,7 @@ function registerIpc() {
   ipcMain.handle("songs:get", (event, id: unknown) => {
     assertOperator(event);
     if (!database) throw new Error("Banco local indisponível");
-    if (typeof id !== "string" || !/^collection-2027:\d{3}$/.test(id)) {
+    if (typeof id !== "string" || !/^collection-2027:\d{3,4}$/.test(id)) {
       throw new Error("Identificador de louvor inválido");
     }
     const song = database.prepare(
@@ -835,7 +835,7 @@ function registerIpc() {
 
   ipcMain.handle("projection:showSongSlide", (event, songId: unknown, slidePosition: unknown) => {
     assertOperator(event);
-    if (typeof songId !== "string" || !/^collection-2027:\d{3}$/.test(songId)) {
+    if (typeof songId !== "string" || !/^collection-2027:\d{3,4}$/.test(songId)) {
       throw new Error("Identificador de louvor inválido");
     }
     if (typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1 || slidePosition > 100) {
