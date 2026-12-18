@@ -133,6 +133,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
   const titleRemainder = titleWords.slice(1).join(" ");
   const canvasRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
@@ -185,9 +186,30 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       title.style.fontSize = `${wrapBest}px`;
     };
 
+    const fitBibleHeadingToSize = (heading: HTMLDivElement, targetSize: number) => {
+      heading.style.fontSize = `${targetSize}px`;
+      if (heading.scrollWidth <= heading.clientWidth + 1) return;
+      let low = Math.max(8, targetSize * 0.45);
+      let hi = targetSize;
+      let best = low;
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        const candidate = (low + hi) / 2;
+        heading.style.fontSize = `${candidate}px`;
+        if (heading.scrollWidth <= heading.clientWidth + 1) {
+          best = candidate;
+          low = candidate;
+        } else {
+          hi = candidate;
+        }
+      }
+      heading.style.fontSize = `${best}px`;
+    };
+
     const fitText = () => {
+      const bibleHeading = state.contentType === "bible" ? headingRef.current : null;
       text.style.removeProperty("font-size");
       text.style.removeProperty("white-space");
+      bibleHeading?.style.removeProperty("font-size");
       const high = Number.parseFloat(getComputedStyle(text).fontSize);
       if (!Number.isFinite(high) || high <= 0) return;
 
@@ -204,6 +226,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
         for (let attempt = 0; attempt < 14; attempt += 1) {
           const candidate = (low + hi) / 2;
           text.style.fontSize = `${candidate}px`;
+          if (bibleHeading) fitBibleHeadingToSize(bibleHeading, candidate);
           if (fits()) {
             best = candidate;
             low = candidate;
@@ -212,6 +235,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
           }
         }
         text.style.fontSize = `${best}px`;
+        if (bibleHeading) fitBibleHeadingToSize(bibleHeading, best);
         return fits();
       };
 
@@ -245,7 +269,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       : live ? <>
       {state.contentType === "song" && state.songTitle
         ? <div className="projected-title-strip"><span>LOUVOR</span><strong ref={titleRef}>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
-        : state.songTitle && <div className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
+        : state.songTitle && <div ref={headingRef} className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
         {state.songNumber !== null ? <>
           <span className="projected-song-prefix"><span className="projected-song-number">{String(state.songNumber).padStart(2, "0")}</span><span>-</span><span>{titleFirstWord}</span></span>
           {titleRemainder && <strong>{titleRemainder}</strong>}

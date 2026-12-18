@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { unzipSync, zipSync } from "fflate";
 import { PptxViewer as PptxViewerComponent, type PptxViewer as PptxViewerInstance } from "@meshesha/pptxjs/react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -13,6 +14,140 @@ export type PersonalPresentation = {
 };
 
 type PersonalPresentationBytes = PersonalPresentation & { bytes: Uint8Array };
+
+const DRAWINGML_NS = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const PRESENTATIONML_NS = "http://schemas.openxmlformats.org/presentationml/2006/main";
+
+function directChildByLocalName(parent: Element, localName: string): Element | null {
+  for (let i = 0; i < parent.children.length; i += 1) {
+    const child = parent.children[i];
+    if (child.localName === localName) return child;
+  }
+  return null;
+}
+
+function findShapeXfrm(node: Element): Element | null {
+  const spPr = directChildByLocalName(node, "spPr")
+    ?? directChildByLocalName(node, "grpSpPr");
+  if (spPr) return directChildByLocalName(spPr, "xfrm");
+  return directChildByLocalName(node, "xfrm");
+}
+
+function normalizeGroupElement(grpSp: Element): boolean {
+  let modified = false;
+  // Normalize nested groups first (bottom-up) so outer transform scales them cleanly.
+  for (let i = 0; i < grpSp.children.length; i += 1) {
+    const child = grpSp.children[i];
+    if (child.localName === "grpSp" && normalizeGroupElement(child)) {
+      modified = true;
+    }
+  }
+
+  const grpSpPr = directChildByLocalName(grpSp, "grpSpPr");
+  const xfrm = grpSpPr ? directChildByLocalName(grpSpPr, "xfrm") : null;
+  if (!xfrm) return modified;
+
+  const offEl = directChildByLocalName(xfrm, "off");
+  const extEl = directChildByLocalName(xfrm, "ext");
+  const chOffEl = directChildByLocalName(xfrm, "chOff");
+  const chExtEl = directChildByLocalName(xfrm, "chExt");
+  if (!offEl || !extEl || !chOffEl || !chExtEl) return modified;
+
+  const offX = Number.parseInt(offEl.getAttribute("x") ?? "0", 10);
+  const offY = Number.parseInt(offEl.getAttribute("y") ?? "0", 10);
+  const extCx = Number.parseInt(extEl.getAttribute("cx") ?? "0", 10);
+  const extCy = Number.parseInt(extEl.getAttribute("cy") ?? "0", 10);
+  const chOffX = Number.parseInt(chOffEl.getAttribute("x") ?? "0", 10);
+  const chOffY = Number.parseInt(chOffEl.getAttribute("y") ?? "0", 10);
+  const chExtCx = Number.parseInt(chExtEl.getAttribute("cx") ?? "0", 10);
+  const chExtCy = Number.parseInt(chExtEl.getAttribute("cy") ?? "0", 10);
+
+  if (!Number.isFinite(chExtCx) || !Number.isFinite(chExtCy) || chExtCx <= 0 || chExtCy <= 0) return modified;
+  if (extCx === chExtCx && extCy === chExtCy && offX === chOffX && offY === chOffY) return modified;
+
+  const scaleX = extCx / chExtCx;
+  const scaleY = extCy / chExtCy;
+
+  for (let i = 0; i < grpSp.children.length; i += 1) {
+    const child = grpSp.children[i];
+    if (child.namespaceURI !== PRESENTATIONML_NS) continue;
+    if (child.localName !== "sp" && child.localName !== "pic" && child.localName !== "cxnSp" && child.localName !== "graphicFrame" && child.localName !== "grpSp") continue;
+    const childXfrm = findShapeXfrm(child);
+    if (!childXfrm) continue;
+    const cOff = directChildByLocalName(childXfrm, "off");
+    const cExt = directChildByLocalName(childXfrm, "ext");
+    if (!cOff || !cExt) continue;
+    const cx = Number.parseInt(cOff.getAttribute("x") ?? "0", 10);
+    const cy = Number.parseInt(cOff.getAttribute("y") ?? "0", 10);
+    const cw = Number.parseInt(cExt.getAttribute("cx") ?? "0", 10);
+    const ch = Number.parseInt(cExt.getAttribute("cy") ?? "0", 10);
+    if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(cw) || !Number.isFinite(ch)) continue;
+
+    const newX = Math.round(offX + (cx - chOffX) * scaleX);
+    const newY = Math.round(offY + (cy - chOffY) * scaleY);
+    const newW = Math.round(cw * scaleX);
+    const newH = Math.round(ch * scaleY);
+    cOff.setAttribute("x", String(newX));
+    cOff.setAttribute("y", String(newY));
+    cExt.setAttribute("cx", String(newW));
+    cExt.setAttribute("cy", String(newH));
+
+    // For nested groups already normalized (chOff == off, chExt == ext), keep identity transform in sync
+    if (child.localName === "grpSp") {
+      const nestedChOff = directChildByLocalName(childXfrm, "chOff");
+      const nestedChExt = directChildByLocalName(childXfrm, "chExt");
+      if (nestedChOff && nestedChExt) {
+        nestedChOff.setAttribute("x", String(newX));
+        nestedChOff.setAttribute("y", String(newY));
+        nestedChExt.setAttribute("cx", String(newW));
+        nestedChExt.setAttribute("cy", String(newH));
+      }
+    }
+  }
+
+  chOffEl.setAttribute("x", String(offX));
+  chOffEl.setAttribute("y", String(offY));
+  chExtEl.setAttribute("cx", String(extCx));
+  chExtEl.setAttribute("cy", String(extCy));
+  void DRAWINGML_NS;
+  return true;
+}
+
+function normalizePptxBytes(bytes: Uint8Array): Uint8Array {
+  try {
+    const entries = unzipSync(bytes);
+    const decoder = new TextDecoder("utf-8");
+    const encoder = new TextEncoder();
+    const parser = new DOMParser();
+    const serializer = new XMLSerializer();
+    let anyChanged = false;
+
+    for (const [entryName, entryData] of Object.entries(entries)) {
+      if (!/^ppt\/(slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/i.test(entryName)) continue;
+      const xmlText = decoder.decode(entryData);
+      if (!xmlText.includes("grpSp")) continue;
+      const doc = parser.parseFromString(xmlText, "application/xml");
+      if (doc.querySelector("parsererror")) continue;
+      const spTree = doc.getElementsByTagNameNS(PRESENTATIONML_NS, "spTree")[0];
+      if (!spTree) continue;
+      let slideChanged = false;
+      for (let i = 0; i < spTree.children.length; i += 1) {
+        const node = spTree.children[i];
+        if (node.localName === "grpSp" && normalizeGroupElement(node)) {
+          slideChanged = true;
+        }
+      }
+      if (slideChanged) {
+        entries[entryName] = encoder.encode(serializer.serializeToString(doc));
+        anyChanged = true;
+      }
+    }
+
+    return anyChanged ? zipSync(entries) : bytes;
+  } catch {
+    return bytes;
+  }
+}
 
 export function PersonalSlideRenderer({
   presentation,
@@ -55,7 +190,9 @@ export function PersonalSlideRenderer({
     window.projectionApp.readPersonalPresentation(presentation.id)
       .then(async (selectedFile) => {
         if (cancelled) return;
-        setFile(selectedFile);
+        setFile(selectedFile.format === "pptx"
+          ? { ...selectedFile, bytes: normalizePptxBytes(selectedFile.bytes) }
+          : selectedFile);
         if (selectedFile.format === "pdf") {
           const document = await getDocument({ data: selectedFile.bytes }).promise;
           if (cancelled) {
