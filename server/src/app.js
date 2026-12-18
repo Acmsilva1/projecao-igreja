@@ -66,7 +66,7 @@ async function readJson(req) {
 }
 
 function parseNumber(raw) {
-  if (!/^\d{1,3}$/.test(raw)) throw new HttpError(404, "Louvor não encontrado");
+  if (!/^\d{1,4}$/.test(raw)) throw new HttpError(404, "Louvor não encontrado");
   return Number(raw);
 }
 
@@ -154,7 +154,7 @@ export function createApp({ config, db, snapshots }) {
         return sendHtml(res, 422, views.songFormPage({ mode: "create", values: Object.fromEntries(form), errors: error.messages, version }));
       }
     }
-    const match = /^\/admin\/songs\/(\d{1,3})(\/delete)?$/.exec(path);
+    const match = /^\/admin\/songs\/(\d{1,4})(\/delete)?$/.exec(path);
     if (!match) throw new HttpError(404, "Página não encontrada");
     const number = Number(match[1]);
     if (match[2]) {

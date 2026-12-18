@@ -17,7 +17,11 @@ function backgroundStyle(backgroundDataUrl: string | null, cropChurchFrame = fal
 }
 
 function isChorusLabel(line: string) {
-  return /^CORO(?:\s*\(?\s*(?:\d+\s*X|X\s*\d+)\s*\)?)?$/i.test(line.trim());
+  return /^CORO(?:\s*\(?\s*(?:\d+\s*X|X\s*\d+)(?:\s+(?:NO\s+)?(?:FINAL|IN[ÍI]CIO))?\s*\)?)?$/i.test(line.trim());
+}
+
+function isRepeatMarker(text: string) {
+  return /^\(?\s*(?:\d+\s*X|X\s*\d+)(?:\s+(?:NO\s+)?(?:FINAL|IN[ÍI]CIO))?\s*\)?$/i.test(text.trim());
 }
 
 function isGroupSong(title: string) {
@@ -38,7 +42,7 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
     {lines.map((line, index) => {
       const normalized = line.trim().toLocaleUpperCase("pt-BR");
       const isInstrumental = normalized === "INSTRUMENTOS";
-      const isMarker = isChorusLabel(normalized) || isInstrumental || normalized === "BIS";
+      const isMarker = isChorusLabel(normalized) || isInstrumental || normalized === "BIS" || isRepeatMarker(normalized);
       const markerClass = projected ? "projected-song-marker" : "song-text-marker";
       const noteClass = projected ? "projected-instrument-note" : "song-instrument-note";
       const segments = line.split(/(\[[HMT]\]|\([^()\r\n]+\))/gi);
@@ -46,10 +50,12 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
         {isInstrumental && <span className={noteClass} aria-hidden="true">♪</span>}
         {segments.map((segment, segmentIndex) => {
           const isVoiceMarker = /^\[[HMT]\]$/i.test(segment);
-          const isParenthetical = /^\([^()\r\n]+\)$/.test(segment) && !/^\(\s*\d+\s*X\s*\)$/i.test(segment);
-          return isVoiceMarker || isParenthetical
-            ? <span className={isVoiceMarker ? "song-voice-marker" : "song-parenthetical-highlight"} key={`${segmentIndex}-${segment}`}>{segment}</span>
-            : segment;
+          const isInlineRepeat = !isMarker && /^\(\s*(?:\d+\s*X|X\s*\d+)(?:\s+(?:NO\s+)?(?:FINAL|IN[ÍI]CIO))?\s*\)$/i.test(segment);
+          const isParenthetical = !isMarker && /^\([^()\r\n]+\)$/.test(segment) && !isInlineRepeat;
+          if (isVoiceMarker) return <span className="song-voice-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
+          if (isInlineRepeat) return <span className="song-repeat-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
+          if (isParenthetical) return <span className="song-parenthetical-highlight" key={`${segmentIndex}-${segment}`}>{segment}</span>;
+          return segment;
         })}
         {isInstrumental && <span className={noteClass} aria-hidden="true">♪</span>}
       </span></Fragment>;

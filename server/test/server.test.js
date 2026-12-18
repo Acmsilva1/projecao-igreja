@@ -104,7 +104,7 @@ test("valida entrada da API", async () => {
   const cookie = (await login()).headers.get("set-cookie").split(";")[0];
   const bad = await fetch(`${base}/api/songs`, {
     method: "POST", headers: { cookie, "Content-Type": "application/json" },
-    body: JSON.stringify({ number: 1000, title: "", stanzas: [] }),
+    body: JSON.stringify({ number: 10000, title: "", stanzas: [] }),
   });
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).details.length, 3);
@@ -157,6 +157,30 @@ test("renova o cookie depois de 1 dia de uso e expira após 90 dias", () => {
   } finally {
     Date.now = realNow;
   }
+});
+
+test("aceita números até 9999 e cria GL acima de 999", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const created = await fetch(`${base}/api/songs`, {
+    method: "POST",
+    headers: { cookie, "Content-Type": "application/json", Origin: base },
+    body: JSON.stringify({ number: 1005, title: "LOUVOR 1005", stanzas: ["Primeira estrofe 1005"] }),
+  });
+  assert.equal(created.status, 201);
+  const fetched = await (await fetch(`${base}/api/songs/1005`, { headers: { cookie } })).json();
+  assert.equal(fetched.song.number, 1005);
+
+  const glCreated = await fetch(`${base}/api/songs`, {
+    method: "POST",
+    headers: { cookie, "Content-Type": "application/json", Origin: base },
+    body: JSON.stringify({ number: "", title: "GL - LOUVOR ACIMA DE MIL", stanzas: ["Estrofe GL"] }),
+  });
+  assert.equal(glCreated.status, 201);
+  const glBody = await glCreated.json();
+  assert.equal(glBody.song.number, 1006);
+
+  assert.equal((await fetch(`${base}/api/songs/1006`, { method: "DELETE", headers: { cookie, Origin: base } })).status, 200);
+  assert.equal((await fetch(`${base}/api/songs/1005`, { method: "DELETE", headers: { cookie, Origin: base } })).status, 200);
 });
 
 test("rate limit no login", async () => {

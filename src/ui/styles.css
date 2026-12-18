@@ -380,6 +380,7 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .song-text-lines { display: block; max-width: 100%; }
 .song-text-lines.is-chorus { color: #ffe36a; }
 .song-text-marker { color: #ffbb00; font-weight: 800; }
+.song-repeat-marker { color: #ffbb00; font-weight: 800; }
 .song-parenthetical-highlight { color: #ffad55; }
 .song-voice-marker { color: #68df99; font-weight: 700; }
 .song-instrument-note { display: inline-block; margin: 0 .45em; color: #ffd34a; font-size: .68em; opacity: .72; vertical-align: .12em; }
