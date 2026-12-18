@@ -28,6 +28,67 @@ function isGroupSong(title: string) {
   return /^GL\s*-\s*/i.test(title);
 }
 
+function normalizeFilterText(value: string) {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function levenshteinDistance(a: string, b: string) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+  for (let i = 0; i <= m; i += 1) dp[i][0] = i;
+  for (let j = 0; j <= n; j += 1) dp[0][j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    for (let j = 1; j <= n; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+    }
+  }
+  return dp[m][n];
+}
+
+function scoreTargetCompatibility(normQuery: string, normTarget: string) {
+  if (!normQuery || !normTarget) return 0;
+  if (normQuery === normTarget) return 1;
+  if (normQuery.length < 2) return 0;
+  if (normTarget.startsWith(normQuery)) {
+    return (2 * normQuery.length) / (normQuery.length + normTarget.length);
+  }
+  if (normTarget.includes(normQuery)) {
+    return ((2 * normQuery.length) / (normQuery.length + normTarget.length)) * 0.9;
+  }
+  if (normQuery.length >= 3) {
+    const maxLen = Math.max(normQuery.length, normTarget.length);
+    const similarity = 1 - levenshteinDistance(normQuery, normTarget) / maxLen;
+    if (similarity >= 0.5) return similarity * 0.85;
+  }
+  return 0;
+}
+
+function findBestBookMatch<T extends { id: string; name: string; abbreviation: string }>(
+  rawQuery: string,
+  books: T[],
+): { book: T; score: number } | null {
+  const normQuery = normalizeFilterText(rawQuery);
+  if (!normQuery) return null;
+  let best: { book: T; score: number } | null = null;
+  for (const book of books) {
+    const nameScore = scoreTargetCompatibility(normQuery, normalizeFilterText(book.name));
+    const abbrScore = scoreTargetCompatibility(normQuery, normalizeFilterText(book.abbreviation));
+    const score = Math.max(nameScore, abbrScore);
+    if (score >= 0.5 && (!best || score > best.score)) {
+      best = { book, score };
+    }
+  }
+  return best;
+}
+
 function slideBackgroundLabel(source: ProjectionState["slideBackgroundSource"]) {
   if (source === "church") return "Padrão";
   if (source === "blue-night") return "Azul noturno";
@@ -36,7 +97,7 @@ function slideBackgroundLabel(source: ProjectionState["slideBackgroundSource"]) 
 }
 
 function SongTextContent({ text, projected = false }: { text: string; projected?: boolean }) {
-  const lines = text.split("\n");
+  const lines = text.replace(/(?:\r?\n)+$/, "").split("\n");
   const isChorus = lines.some(isChorusLabel);
   return <span className={`song-text-lines${isChorus ? " is-chorus" : ""}${projected ? " projected-song-lines" : ""}`}>
     {lines.map((line, index) => {
@@ -71,6 +132,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
   const titleFirstWord = titleWords[0] ?? "";
   const titleRemainder = titleWords.slice(1).join(" ");
   const canvasRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLElement>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
@@ -79,30 +141,102 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     const text = textRef.current;
     if (!canvas || !text) return;
 
-    const fitText = () => {
-      text.style.removeProperty("font-size");
-      let high = Number.parseFloat(getComputedStyle(text).fontSize);
-      let low = Math.max(8, high * 0.22);
+    const fitTitle = () => {
+      const title = titleRef.current;
+      if (!title) return;
+      title.style.removeProperty("font-size");
+      title.style.whiteSpace = "nowrap";
+      const high = Number.parseFloat(getComputedStyle(title).fontSize);
+      if (!Number.isFinite(high) || high <= 0) return;
+      const maxHeight = title.parentElement ? title.parentElement.clientHeight * 0.88 : title.clientHeight;
+      const fits = () => title.scrollWidth <= title.clientWidth + 1 && title.scrollHeight <= maxHeight + 1;
+      if (fits()) return;
+
+      let low = Math.max(8, high * 0.45);
+      let hi = high;
       let best = low;
       for (let attempt = 0; attempt < 12; attempt += 1) {
-        const candidate = (low + high) / 2;
-        text.style.fontSize = `${candidate}px`;
-        if (text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1) {
+        const candidate = (low + hi) / 2;
+        title.style.fontSize = `${candidate}px`;
+        if (fits()) {
           best = candidate;
           low = candidate;
         } else {
-          high = candidate;
+          hi = candidate;
         }
       }
-      text.style.fontSize = `${best}px`;
+      title.style.fontSize = `${best}px`;
+      if (fits()) return;
+
+      title.style.whiteSpace = "normal";
+      let wrapLow = Math.max(8, high * 0.35);
+      let wrapHigh = high * 0.72;
+      let wrapBest = wrapLow;
+      for (let attempt = 0; attempt < 12; attempt += 1) {
+        const candidate = (wrapLow + wrapHigh) / 2;
+        title.style.fontSize = `${candidate}px`;
+        if (fits()) {
+          wrapBest = candidate;
+          wrapLow = candidate;
+        } else {
+          wrapHigh = candidate;
+        }
+      }
+      title.style.fontSize = `${wrapBest}px`;
     };
 
-    const observer = new ResizeObserver(fitText);
+    const fitText = () => {
+      text.style.removeProperty("font-size");
+      text.style.removeProperty("white-space");
+      const high = Number.parseFloat(getComputedStyle(text).fontSize);
+      if (!Number.isFinite(high) || high <= 0) return;
+
+      const fits = () => {
+        const inner = text.firstElementChild as HTMLElement | null;
+        const innerWidthOk = !inner || inner.scrollWidth <= text.clientWidth + 1;
+        return text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1 && innerWidthOk;
+      };
+
+      const searchFit = (minSize: number, maxSize: number) => {
+        let low = minSize;
+        let hi = maxSize;
+        let best = minSize;
+        for (let attempt = 0; attempt < 14; attempt += 1) {
+          const candidate = (low + hi) / 2;
+          text.style.fontSize = `${candidate}px`;
+          if (fits()) {
+            best = candidate;
+            low = candidate;
+          } else {
+            hi = candidate;
+          }
+        }
+        text.style.fontSize = `${best}px`;
+        return fits();
+      };
+
+      if (state.contentType === "song") {
+        text.style.whiteSpace = "pre";
+        if (fits()) return;
+        const noWrapMin = Math.max(8, high * 0.42);
+        if (searchFit(noWrapMin, high)) return;
+        text.style.whiteSpace = "pre-wrap";
+      }
+
+      searchFit(Math.max(8, high * 0.22), high);
+    };
+
+    const fitAll = () => {
+      fitTitle();
+      fitText();
+    };
+
+    const observer = new ResizeObserver(fitAll);
     observer.observe(canvas);
-    fitText();
-    void document.fonts?.ready.then(fitText);
+    fitAll();
+    void document.fonts?.ready.then(fitAll);
     return () => observer.disconnect();
-  }, [live, state.text, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
+  }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
 
   return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" || standbyNotice ? " personal-projection-canvas" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background, live && state.slideBackgroundSource === "church" && state.contentType !== "personal"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
     {standbyNotice && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
@@ -110,7 +244,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
       : live ? <>
       {state.contentType === "song" && state.songTitle
-        ? <div className="projected-title-strip"><span>LOUVOR</span><strong>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
+        ? <div className="projected-title-strip"><span>LOUVOR</span><strong ref={titleRef}>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
         : state.songTitle && <div className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
         {state.songNumber !== null ? <>
           <span className="projected-song-prefix"><span className="projected-song-number">{String(state.songNumber).padStart(2, "0")}</span><span>-</span><span>{titleFirstWord}</span></span>
@@ -193,20 +327,38 @@ function StanzaPreviewCard({
 
     const fitText = () => {
       text.style.removeProperty("font-size");
-      let min = 8;
-      let max = Math.max(min, Math.min(150, card.clientHeight * 0.075));
-      let bestFit = min;
-      for (let attempt = 0; attempt < 14; attempt += 1) {
-        const candidate = (min + max) / 2;
-        text.style.fontSize = `${candidate}px`;
-        if (text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1) {
-          bestFit = candidate;
-          min = candidate;
-        } else {
-          max = candidate;
+      text.style.removeProperty("white-space");
+      const min = 8;
+      const max = Math.max(min, Math.min(150, card.clientHeight * 0.075));
+      const fits = () => {
+        const inner = text.firstElementChild as HTMLElement | null;
+        const innerWidthOk = !inner || inner.scrollWidth <= text.clientWidth + 1;
+        return text.scrollHeight <= text.clientHeight + 1 && text.scrollWidth <= text.clientWidth + 1 && innerWidthOk;
+      };
+      const searchFit = (lowStart: number, highStart: number) => {
+        let low = lowStart;
+        let hi = highStart;
+        let best = lowStart;
+        for (let attempt = 0; attempt < 14; attempt += 1) {
+          const candidate = (low + hi) / 2;
+          text.style.fontSize = `${candidate}px`;
+          if (fits()) {
+            best = candidate;
+            low = candidate;
+          } else {
+            hi = candidate;
+          }
         }
+        text.style.fontSize = `${best}px`;
+        return fits();
+      };
+
+      text.style.whiteSpace = "pre";
+      const noWrapMin = Math.max(min, max * 0.45);
+      if (!searchFit(noWrapMin, max)) {
+        text.style.whiteSpace = "pre-wrap";
+        searchFit(min, max);
       }
-      text.style.fontSize = `${bestFit}px`;
       text.style.overflow = "hidden";
     };
 
@@ -265,7 +417,9 @@ export function App() {
   const [personalSlidePosition, setPersonalSlidePosition] = useState(1);
   const [personalSlideCount, setPersonalSlideCount] = useState(0);
   const [selectedBookId, setSelectedBookId] = useState("");
-  const [draftBookId, setDraftBookId] = useState("");
+  const [bookQuery, setBookQuery] = useState("");
+  const [bookFilterFocused, setBookFilterFocused] = useState(false);
+  const [bookDropdownOpen, setBookDropdownOpen] = useState(false);
   const [chapterNumber, setChapterNumber] = useState(1);
   const [draftChapterNumber, setDraftChapterNumber] = useState("1");
   const [bibleChapter, setBibleChapter] = useState<BibleChapter | null>(null);
@@ -277,7 +431,7 @@ export function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
   const [retryingSync, setRetryingSync] = useState(false);
-  const [pendingBibleFocus, setPendingBibleFocus] = useState<"chapter" | "verse" | null>(null);
+  const bookFilterRef = useRef<HTMLInputElement>(null);
   const chapterFilterRef = useRef<HTMLInputElement>(null);
   const verseFilterRef = useRef<HTMLInputElement>(null);
   const bibleVerseListRef = useRef<HTMLDivElement>(null);
@@ -336,7 +490,7 @@ export function App() {
         setBootstrap(data);
         setDisplays(screens);
         setSelectedBookId(data.books[0]?.id ?? "");
-        setDraftBookId(data.books[0]?.id ?? "");
+        setBookQuery(data.books[0]?.name ?? "");
       })
       .catch((reason: Error) => { if (!cancelled) setError(reason.message); });
     return () => { cancelled = true; };
@@ -362,7 +516,6 @@ export function App() {
     if (projectionView || state.mode !== "CONTENT" || state.contentType !== "bible" || !state.bibleBookId || state.bibleChapter == null || state.bibleStartVerse == null) return;
     if (selectedBookId !== state.bibleBookId) {
       setSelectedBookId(state.bibleBookId);
-      setDraftBookId(state.bibleBookId);
     }
     if (chapterNumber !== state.bibleChapter) {
       setChapterNumber(state.bibleChapter);
@@ -405,19 +558,6 @@ export function App() {
     return () => { cancelled = true; };
   }, [projectionView, syncStatus?.lastSyncAt, selectedBookId, chapterNumber, dataRevision, bibleChapter]);
 
-  useEffect(() => {
-    if (projectionView || libraryMode !== "bible" || !pendingBibleFocus) return;
-    if (pendingBibleFocus === "chapter" && bibleChapter?.book.id !== selectedBookId) return;
-    if (pendingBibleFocus === "verse" && (
-      bibleChapter?.book.id !== selectedBookId || bibleChapter.chapter !== chapterNumber
-    )) return;
-    const target = pendingBibleFocus === "chapter"
-      ? chapterFilterRef.current
-      : verseFilterRef.current;
-    target?.focus();
-    setPendingBibleFocus(null);
-  }, [projectionView, libraryMode, pendingBibleFocus, bibleChapter, selectedBookId, chapterNumber]);
-
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
@@ -444,6 +584,25 @@ export function App() {
   const bibleMultiProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length > 1;
   const bibleMultiSelectionStatic = (libraryMode === "bible" && multiSelectionEnabled) || bibleMultiProjection;
   const bibleFiltersLocked = projectionLocked && state.contentType === "bible";
+  const bibleBooks = bootstrap?.books ?? [];
+  const selectedBook = bibleBooks.find((book) => book.id === selectedBookId) ?? null;
+  const selectedBookName = selectedBook?.name ?? "";
+  const trimmedBookQuery = bookQuery.trim();
+  const normBookQuery = normalizeFilterText(trimmedBookQuery);
+  const filteredBibleBooks = !bookFilterFocused || !normBookQuery || normBookQuery === normalizeFilterText(selectedBookName)
+    ? bibleBooks
+    : bibleBooks
+        .map((book) => ({
+          book,
+          score: Math.max(
+            scoreTargetCompatibility(normBookQuery, normalizeFilterText(book.name)),
+            scoreTargetCompatibility(normBookQuery, normalizeFilterText(book.abbreviation)),
+          ),
+        }))
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score || a.book.canonical_order - b.book.canonical_order)
+        .map((entry) => entry.book);
+  const visibleBibleBooks = filteredBibleBooks.length > 0 ? filteredBibleBooks : bibleBooks;
   const operatorPanelLocked = songScreenLocked || (libraryMode === "bible" && bibleMultiProjection);
   const personalSelectionBlocked = songProjectionActive || personalProjectionActive;
   const personalProjectionBlocked = projectionLocked && !personalProjectionActive;
@@ -715,6 +874,16 @@ export function App() {
     await selectSong(song.id);
   }
 
+  function applyBibleBook(bookId: string) {
+    setSelectedBookId(bookId);
+    setChapterNumber(1);
+    setDraftChapterNumber("1");
+    setSelectedVerse(1);
+    setDraftVerse("1");
+    setMultiSelectionEnabled(false);
+    setSelectedMultiVerses([]);
+  }
+
   function chooseBibleVerse(verse: number) {
     setSelectedVerse(verse);
     setDraftVerse(String(verse));
@@ -912,38 +1081,135 @@ export function App() {
           </div>
           </> : libraryMode === "bible" ? <div className="bible-browser">
             <div className="bible-controls">
-              <label className={`bible-filter-card${draftBookId !== selectedBookId ? " is-pending" : ""}`}><span>Livro {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><select disabled={bibleFiltersLocked} value={draftBookId} onChange={(event) => setDraftBookId(event.target.value)} onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                const bookId = event.currentTarget.value;
-                setSelectedBookId(bookId);
-                setDraftBookId(bookId);
-                setChapterNumber(1);
-                setDraftChapterNumber("1");
-                setSelectedVerse(1);
-                setDraftVerse("1");
-                setMultiSelectionEnabled(false);
-                setSelectedMultiVerses([]);
-                setPendingBibleFocus("chapter");
-              }} onBlur={() => setDraftBookId(selectedBookId)}>
-                {(bootstrap?.books ?? []).map((book) => <option key={book.id} value={book.id}>{book.name}</option>)}
-              </select></label>
-              <label className={`bible-filter-card${Number(draftChapterNumber) !== chapterNumber ? " is-pending" : ""}`}><span>Capítulo {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><input disabled={bibleFiltersLocked} ref={chapterFilterRef} inputMode="numeric" value={draftChapterNumber} onChange={(event) => setDraftChapterNumber(event.target.value.replace(/\D/g, ""))} onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                const parsed = Number.parseInt(event.currentTarget.value, 10);
-                const chapter = Math.max(1, Math.min(bibleChapter?.chapterCount ?? 1, Number.isFinite(parsed) ? parsed : 1));
-                setChapterNumber(chapter);
-                setDraftChapterNumber(String(chapter));
-                setSelectedVerse(1);
-                setDraftVerse("1");
-                setMultiSelectionEnabled(false);
-                setSelectedMultiVerses([]);
-                setPendingBibleFocus("verse");
+              <div className="bible-filter-card">
+                <span>Livro {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span>
+                <div className="bible-book-combobox">
+                  <input
+                    ref={bookFilterRef}
+                    type="text"
+                    role="combobox"
+                    aria-label="Livro"
+                    aria-expanded={bookDropdownOpen}
+                    aria-autocomplete="list"
+                    disabled={bibleFiltersLocked}
+                    value={bookFilterFocused ? bookQuery : selectedBookName}
+                    placeholder="Digite ou escolha o livro..."
+                    onFocus={(event) => {
+                      setBookFilterFocused(true);
+                      setBookDropdownOpen(true);
+                      setBookQuery(selectedBookName);
+                      event.currentTarget.select();
+                    }}
+                    onChange={(event) => {
+                      const nextValue = event.target.value;
+                      setBookQuery(nextValue);
+                      setBookDropdownOpen(true);
+                      const match = findBestBookMatch(nextValue, bibleBooks);
+                      if (match && match.book.id !== selectedBookId) {
+                        applyBibleBook(match.book.id);
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        return;
+                      }
+                      if (event.key === "Escape") {
+                        setBookDropdownOpen(false);
+                        return;
+                      }
+                      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                        event.preventDefault();
+                        if (visibleBibleBooks.length === 0) return;
+                        setBookDropdownOpen(true);
+                        const currentIndex = visibleBibleBooks.findIndex((book) => book.id === selectedBookId);
+                        const delta = event.key === "ArrowDown" ? 1 : -1;
+                        const nextIndex = currentIndex < 0
+                          ? (delta > 0 ? 0 : visibleBibleBooks.length - 1)
+                          : (currentIndex + delta + visibleBibleBooks.length) % visibleBibleBooks.length;
+                        const nextBook = visibleBibleBooks[nextIndex];
+                        if (nextBook) {
+                          applyBibleBook(nextBook.id);
+                          setBookQuery(nextBook.name);
+                        }
+                      }
+                    }}
+                    onBlur={() => {
+                      setBookFilterFocused(false);
+                      setBookDropdownOpen(false);
+                      setBookQuery(selectedBookName);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="bible-book-chevron"
+                    tabIndex={-1}
+                    aria-label="Abrir lista de livros"
+                    disabled={bibleFiltersLocked}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      if (bibleFiltersLocked) return;
+                      if (bookDropdownOpen) {
+                        setBookDropdownOpen(false);
+                      } else {
+                        bookFilterRef.current?.focus();
+                        setBookDropdownOpen(true);
+                      }
+                    }}
+                  >⌄</button>
+                  {bookDropdownOpen && !bibleFiltersLocked && (
+                    <div className="bible-book-dropdown" role="listbox" aria-label="Livros da Bíblia">
+                      {visibleBibleBooks.map((book) => (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={book.id === selectedBookId}
+                          key={book.id}
+                          className={`bible-book-option${book.id === selectedBookId ? " selected" : ""}`}
+                          onMouseDown={(event) => {
+                            event.preventDefault();
+                            applyBibleBook(book.id);
+                            setBookQuery(book.name);
+                            setBookDropdownOpen(false);
+                          }}
+                        >
+                          <span>{book.name}</span>
+                          <small>{book.abbreviation}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+              <label className="bible-filter-card"><span>Capítulo {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><input disabled={bibleFiltersLocked} ref={chapterFilterRef} inputMode="numeric" value={draftChapterNumber} onChange={(event) => {
+                const digits = event.target.value.replace(/\D/g, "");
+                setDraftChapterNumber(digits);
+                if (!digits) return;
+                const parsed = Number.parseInt(digits, 10);
+                if (!Number.isFinite(parsed) || parsed < 1) return;
+                const maxChapters = bibleChapter?.book.id === selectedBookId ? bibleChapter.chapterCount : 150;
+                const chapter = Math.min(maxChapters, parsed);
+                if (chapter !== chapterNumber) {
+                  setChapterNumber(chapter);
+                  setSelectedVerse(1);
+                  setDraftVerse("1");
+                  setMultiSelectionEnabled(false);
+                  setSelectedMultiVerses([]);
+                }
+              }} onKeyDown={(event) => {
+                if (event.key === "Enter") event.preventDefault();
               }} onBlur={() => setDraftChapterNumber(String(chapterNumber))} onFocus={(event) => event.currentTarget.select()} /></label>
-              <label className={`bible-filter-card${Number(draftVerse) !== selectedVerse ? " is-pending" : ""}`}><span>Versículo {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><input disabled={bibleFiltersLocked} ref={verseFilterRef} inputMode="numeric" value={draftVerse} onChange={(event) => setDraftVerse(event.target.value.replace(/\D/g, ""))} onKeyDown={(event) => {
-                if (event.key !== "Enter") return;
-                const parsed = Number.parseInt(event.currentTarget.value, 10);
-                const verse = Math.max(1, Math.min(bibleChapter?.verses.length ?? 1, Number.isFinite(parsed) ? parsed : 1));
-                chooseBibleVerse(verse);
+              <label className="bible-filter-card"><span>Versículo {bibleFiltersLocked && <span className="bible-filter-lock" title="Filtro bloqueado durante a projeção">🔒</span>}</span><input disabled={bibleFiltersLocked} ref={verseFilterRef} inputMode="numeric" value={draftVerse} onChange={(event) => {
+                const digits = event.target.value.replace(/\D/g, "");
+                setDraftVerse(digits);
+                if (!digits) return;
+                const parsed = Number.parseInt(digits, 10);
+                if (!Number.isFinite(parsed) || parsed < 1) return;
+                const maxVerses = bibleChapter?.book.id === selectedBookId && bibleChapter.chapter === chapterNumber ? bibleChapter.verses.length : 176;
+                const verse = Math.min(maxVerses, parsed);
+                setSelectedVerse(verse);
+              }} onKeyDown={(event) => {
+                if (event.key === "Enter") event.preventDefault();
               }} onBlur={() => setDraftVerse(String(selectedVerse))} onFocus={(event) => event.currentTarget.select()} /></label>
             </div>
             <div className="bible-selection-tools">

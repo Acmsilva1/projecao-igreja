@@ -115,6 +115,17 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .bible-controls .bible-filter-card.is-pending { border-color: #aaa5ff; background: #7770ec1a; animation: bible-card-pulse .7s ease-in-out infinite alternate; }
 .bible-controls select,.bible-controls input { width: 100%; min-width: 0; height: 36px; border: 1px solid #333846; border-radius: 6px; padding: 0 9px; outline: 0; background: #10131b; color: #f2f1ff; font-size: 14px; font-weight: 600; letter-spacing: 0; }
 .bible-controls input { font-variant-numeric: tabular-nums; }
+.bible-book-combobox { position: relative; display: flex; align-items: center; }
+.bible-book-combobox input { padding-right: 30px; font-variant-numeric: normal; }
+.bible-book-chevron { position: absolute; right: 4px; width: 26px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: #c9cdd8; font-size: 16px; line-height: 1; padding-bottom: 4px; }
+.bible-book-chevron:hover:not(:disabled) { color: #fff; background: #ffffff10; }
+.bible-book-chevron:disabled { opacity: .45; cursor: not-allowed; }
+.bible-book-dropdown { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; max-height: 260px; overflow: auto; display: grid; gap: 2px; border: 1px solid #35463b; border-radius: 8px; padding: 5px; background: #121815fa; box-shadow: 0 14px 32px #000a; }
+.bible-book-option { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid transparent; border-radius: 6px; padding: 7px 9px; background: transparent; color: #e2e8e4; font-size: 13px; font-weight: 600; text-align: left; }
+.bible-book-option small { color: #8c9690; font-size: 10px; font-weight: 700; letter-spacing: .06em; }
+.bible-book-option:hover { background: #35a76524; color: #fff; }
+.bible-book-option.selected { border-color: #49ad6d88; background: #35a76533; color: #e8fff0; }
+.bible-book-option.selected small { color: #9de5b5; }
 .bible-selection-tools { min-height: 38px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .bible-selection-tools span { color: #9298a8; font-size: 10px; }
 .bible-selection-tools .bible-multi-guidance { border: 1px solid #49ad6d77; border-radius: 7px; padding: 7px 11px; background: #1d3929; color: #c6f0d1; font-size: 10px; font-weight: 650; box-shadow: inset 0 1px #ffffff08; }
@@ -366,17 +377,17 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .song-metric-tag { border-color: #e7c35744; background: #443a1c66; color: #ead27b; }
 .error-banner { margin-top: 24px; border: 1px solid #8d4d59; border-radius: 7px; padding: 12px; color: #ffb7c0; font-size: 12px; }
 .projection-screen { width: 100vw; height: 100vh; overflow: hidden; padding: 0; background: #050609; container-type: size; }
-.projection-canvas { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 5% 8% 7%; background-color: #074875; background-position: center; background-repeat: no-repeat; background-size: cover; color: #fff; text-align: center; }
+.projection-canvas { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; padding: 5% 4% 6%; background-color: #074875; background-position: center; background-repeat: no-repeat; background-size: cover; color: #fff; text-align: center; }
 .projected-heading { min-height: 15%; display: flex; flex-shrink: 0; align-items: center; justify-content: center; gap: 1.4cqw; margin: 0; color: #ffe36a; font: 700 clamp(7px, 4.6cqh, 100px)/1.15 var(--projection-font-family, 'Segoe UI'), sans-serif; letter-spacing: .025em; text-shadow: 0 2px 14px #001a2c; }
 .projected-song-prefix { display: inline-flex; flex: 0 0 auto; align-items: center; gap: .28em; white-space: nowrap; }
 .projected-song-number { flex: 0 0 auto; font-weight: 800; }
 .projected-heading strong { font: inherit; }
 .projected-heading.bible-reference { color: #ffe36a; font-size: clamp(7px, 3.6cqh, 80px); }
-.projected-title-strip { width: calc(100% + 16%); min-height: 10%; flex: 0 0 10%; display: grid; grid-template-columns: 13% 1fr 13%; align-items: center; margin: -5% -8% 2%; padding: 0 1.2%; background: linear-gradient(180deg, #a21c20, #720c12); color: #fff; box-shadow: 0 2px 10px #0005; text-align: center; }
-.projected-title-strip > span { color: #ffe5e5; font: 700 clamp(7px, 2.1cqh, 30px)/1 var(--projection-font-family, 'Segoe UI'), sans-serif; text-align: left; }
-.projected-title-strip > strong { grid-column: 2; color: #fff; font: 800 clamp(8px, 3.2cqh, 54px)/1.1 var(--projection-font-family, 'Segoe UI'), sans-serif; letter-spacing: .025em; text-shadow: 0 1px 4px #0008; }
+.projected-title-strip { width: calc(100% + 8%); min-height: 12.5%; flex: 0 0 12.5%; display: grid; grid-template-columns: 11% minmax(0, 1fr) 11%; align-items: center; margin: -5% -4% 2%; padding: 0 1.5%; background: linear-gradient(180deg, #a21c20, #720c12); color: #fff; box-shadow: 0 2px 10px #0005; text-align: center; }
+.projected-title-strip > span { color: #ffe5e5; font: 700 clamp(7px, 2.4cqh, 36px)/1 var(--projection-font-family, 'Segoe UI'), sans-serif; text-align: left; }
+.projected-title-strip > strong { grid-column: 2; min-width: 0; color: #fff; font: 800 clamp(9px, 4.6cqh, 100px)/1.12 var(--projection-font-family, 'Segoe UI'), sans-serif; letter-spacing: .025em; text-shadow: 0 1px 4px #0008; white-space: nowrap; overflow: hidden; }
 .projected-title-strip.bible-title-strip { background: linear-gradient(180deg, #17633b, #0d4928); }
-.projected-text { width: 100%; max-width: 90%; min-height: 0; flex: 1; display: grid; place-items: center; align-self: center; overflow: hidden; margin: 0; color: #fff; white-space: pre-wrap; font: 600 clamp(8px, 7.5cqh, 170px)/1.2 var(--projection-font-family, 'Segoe UI'), sans-serif; text-shadow: 0 2px 18px #001a2c; }
+.projected-text { width: 100%; max-width: 96%; min-height: 0; flex: 1; display: grid; place-items: center; align-self: center; overflow: hidden; margin: 0; color: #fff; white-space: pre-wrap; font: 600 clamp(8px, 7.5cqh, 170px)/1.2 var(--projection-font-family, 'Segoe UI'), sans-serif; text-shadow: 0 2px 18px #001a2c; }
 .song-text-lines { display: block; max-width: 100%; }
 .song-text-lines.is-chorus { color: #ffe36a; }
 .song-text-marker { color: #ffbb00; font-weight: 800; }
