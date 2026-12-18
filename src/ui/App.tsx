@@ -420,6 +420,7 @@ export function App() {
   const [bookQuery, setBookQuery] = useState("");
   const [bookFilterFocused, setBookFilterFocused] = useState(false);
   const [bookDropdownOpen, setBookDropdownOpen] = useState(false);
+  const [highlightedBookId, setHighlightedBookId] = useState<string | null>(null);
   const [chapterNumber, setChapterNumber] = useState(1);
   const [draftChapterNumber, setDraftChapterNumber] = useState("1");
   const [bibleChapter, setBibleChapter] = useState<BibleChapter | null>(null);
@@ -547,8 +548,13 @@ export function App() {
       .then((data) => {
         if (!cancelled) {
           setBibleChapter(data);
-          setSelectedVerse(1);
-          setDraftVerse("1");
+          setSelectedVerse((prev) => Math.max(1, Math.min(data.verses.length, prev)));
+          setDraftVerse((prev) => {
+            if (!prev) return prev;
+            const parsed = Number.parseInt(prev, 10);
+            if (!Number.isFinite(parsed) || parsed < 1) return "1";
+            return String(Math.min(data.verses.length, parsed));
+          });
           setMultiSelectionEnabled(false);
           setSelectedMultiVerses([]);
           setError("");
@@ -603,6 +609,22 @@ export function App() {
         .sort((a, b) => b.score - a.score || a.book.canonical_order - b.book.canonical_order)
         .map((entry) => entry.book);
   const visibleBibleBooks = filteredBibleBooks.length > 0 ? filteredBibleBooks : bibleBooks;
+  const commitBookChoice = (explicitBookId?: string) => {
+    const matchedByQuery = findBestBookMatch(bookQuery, bibleBooks)?.book.id;
+    const targetId = explicitBookId ?? matchedByQuery ?? highlightedBookId ?? selectedBookId;
+    const targetBook = bibleBooks.find((book) => book.id === targetId) ?? selectedBook;
+    if (targetBook) {
+      if (targetBook.id !== selectedBookId) {
+        applyBibleBook(targetBook.id);
+      }
+      setBookQuery(targetBook.name);
+    } else {
+      setBookQuery(selectedBookName);
+    }
+    setHighlightedBookId(null);
+    setBookFilterFocused(false);
+    setBookDropdownOpen(false);
+  };
   const operatorPanelLocked = songScreenLocked || (libraryMode === "bible" && bibleMultiProjection);
   const personalSelectionBlocked = songProjectionActive || personalProjectionActive;
   const personalProjectionBlocked = projectionLocked && !personalProjectionActive;
@@ -1097,6 +1119,7 @@ export function App() {
                     onFocus={(event) => {
                       setBookFilterFocused(true);
                       setBookDropdownOpen(true);
+                      setHighlightedBookId(selectedBookId || null);
                       setBookQuery(selectedBookName);
                       event.currentTarget.select();
                     }}
@@ -1105,8 +1128,17 @@ export function App() {
                       setBookQuery(nextValue);
                       setBookDropdownOpen(true);
                       const match = findBestBookMatch(nextValue, bibleBooks);
-                      if (match && match.book.id !== selectedBookId) {
-                        applyBibleBook(match.book.id);
+                      if (match) {
+                        setHighlightedBookId(match.book.id);
+                        if (match.book.id !== selectedBookId) {
+                          applyBibleBook(match.book.id);
+                        }
+                      } else {
+                        const normNext = normalizeFilterText(nextValue);
+                        const firstCandidate = normNext
+                          ? bibleBooks.find((book) => normalizeFilterText(book.name).startsWith(normNext) || normalizeFilterText(book.abbreviation).startsWith(normNext))
+                          : null;
+                        setHighlightedBookId(firstCandidate?.id ?? null);
                       }
                     }}
                     onKeyDown={(event) => {
@@ -1114,30 +1146,34 @@ export function App() {
                         event.preventDefault();
                         return;
                       }
+                      if (event.key === "Tab") {
+                        commitBookChoice();
+                        return;
+                      }
                       if (event.key === "Escape") {
-                        setBookDropdownOpen(false);
+                        commitBookChoice();
                         return;
                       }
                       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                         event.preventDefault();
                         if (visibleBibleBooks.length === 0) return;
                         setBookDropdownOpen(true);
-                        const currentIndex = visibleBibleBooks.findIndex((book) => book.id === selectedBookId);
+                        const activeId = highlightedBookId ?? selectedBookId;
+                        const currentIndex = visibleBibleBooks.findIndex((book) => book.id === activeId);
                         const delta = event.key === "ArrowDown" ? 1 : -1;
                         const nextIndex = currentIndex < 0
                           ? (delta > 0 ? 0 : visibleBibleBooks.length - 1)
                           : (currentIndex + delta + visibleBibleBooks.length) % visibleBibleBooks.length;
                         const nextBook = visibleBibleBooks[nextIndex];
                         if (nextBook) {
+                          setHighlightedBookId(nextBook.id);
                           applyBibleBook(nextBook.id);
                           setBookQuery(nextBook.name);
                         }
                       }
                     }}
                     onBlur={() => {
-                      setBookFilterFocused(false);
-                      setBookDropdownOpen(false);
-                      setBookQuery(selectedBookName);
+                      commitBookChoice();
                     }}
                   />
                   <button
@@ -1150,7 +1186,7 @@ export function App() {
                       event.preventDefault();
                       if (bibleFiltersLocked) return;
                       if (bookDropdownOpen) {
-                        setBookDropdownOpen(false);
+                        commitBookChoice();
                       } else {
                         bookFilterRef.current?.focus();
                         setBookDropdownOpen(true);
@@ -1159,24 +1195,28 @@ export function App() {
                   >⌄</button>
                   {bookDropdownOpen && !bibleFiltersLocked && (
                     <div className="bible-book-dropdown" role="listbox" aria-label="Livros da Bíblia">
-                      {visibleBibleBooks.map((book) => (
-                        <button
-                          type="button"
-                          role="option"
-                          aria-selected={book.id === selectedBookId}
-                          key={book.id}
-                          className={`bible-book-option${book.id === selectedBookId ? " selected" : ""}`}
-                          onMouseDown={(event) => {
-                            event.preventDefault();
-                            applyBibleBook(book.id);
-                            setBookQuery(book.name);
-                            setBookDropdownOpen(false);
-                          }}
-                        >
-                          <span>{book.name}</span>
-                          <small>{book.abbreviation}</small>
-                        </button>
-                      ))}
+                      {visibleBibleBooks.map((book) => {
+                        const isActive = book.id === (highlightedBookId ?? selectedBookId);
+                        return (
+                          <button
+                            type="button"
+                            role="option"
+                            tabIndex={-1}
+                            aria-selected={isActive}
+                            key={book.id}
+                            className={`bible-book-option${isActive ? " selected" : ""}`}
+                            onMouseEnter={() => setHighlightedBookId(book.id)}
+                            onMouseDown={(event) => {
+                              event.preventDefault();
+                              commitBookChoice(book.id);
+                              bookFilterRef.current?.blur();
+                            }}
+                          >
+                            <span>{book.name}</span>
+                            <small>{book.abbreviation}</small>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
