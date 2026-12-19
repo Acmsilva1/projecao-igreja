@@ -110,11 +110,13 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
       return <Fragment key={`${index}-${line}`}>{index > 0 && <br />}<span className={isMarker ? markerClass : "song-text-line"}>
         {isInstrumental && <span className={noteClass} aria-hidden="true">♪</span>}
         {segments.map((segment, segmentIndex) => {
-          const isVoiceMarker = /^\[[HMT]\]$/i.test(segment);
+          const isVoiceMarker = /^(?:\[[HMTSV]\]|\([HMTSV]\))$/i.test(segment);
           const isInlineRepeat = !isMarker && /^\(\s*(?:\d+\s*X|X\s*\d+)(?:\s+(?:NO\s+)?(?:FINAL|IN[ÍI]CIO))?\s*\)$/i.test(segment);
           const isParenthetical = !isMarker && /^\([^()\r\n]+\)$/.test(segment) && !isInlineRepeat;
+          const finalLabel = !isMarker ? /^(\s*)(FINAL)(?=$|[\s:/-])(.*)$/i.exec(segment) : null;
           if (isVoiceMarker) return <span className="song-voice-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
           if (isInlineRepeat) return <span className="song-repeat-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
+          if (finalLabel) return <Fragment key={`${segmentIndex}-${segment}`}>{finalLabel[1]}<span className={projected ? "projected-song-final-label" : "song-final-label"}>{finalLabel[2]}</span>{finalLabel[3]}</Fragment>;
           if (isParenthetical) return <span className="song-parenthetical-highlight" key={`${segmentIndex}-${segment}`}>{segment}</span>;
           return segment;
         })}
