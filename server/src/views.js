@@ -238,6 +238,29 @@ input.search-big{font-size:18px;padding:14px}
   .icon-btn { min-width: 36px; padding: 6px 7px; font-size: 13px; }
   .stanza-tools { gap: 4px; }
 }
+/* ===== Estrofes bloqueadas no celular + tela dedicada de uma estrofe ===== */
+.stanza-readonly{display:none}
+.stanza-edit-btn{display:none}
+.stanza-overlay{z-index:70;padding:0;align-items:stretch;justify-content:stretch;overflow:hidden;background:#10131b}
+.stanza-modal{width:100vw;max-width:100vw;height:100vh;height:100dvh;display:flex;flex-direction:column;background:#10131b}
+.stanza-modal-head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:max(10px,env(safe-area-inset-top)) 14px 10px;border-bottom:1px solid #262a36;background:#141822}
+.stanza-modal-head strong{font-size:18px}
+.stanza-modal-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px;overflow:hidden}
+.stanza-modal-body .chips-bar{position:static;flex:0 0 auto;margin:0}
+textarea.stanza-solo{flex:1 1 auto;min-height:0;height:auto;resize:none;overflow:auto;font-family:Consolas,monospace;font-size:16px;line-height:1.45;background:#171a24}
+.stanza-modal-foot{flex:0 0 auto;display:flex;gap:8px;padding:10px 12px;padding-bottom:max(12px,env(safe-area-inset-bottom));border-top:1px solid #262a36;background:#12151d}
+.stanza-modal-foot button{flex:1 1 0;min-height:48px;font-size:16px}
+@media (max-width:640px){
+  .editor > .chips-bar{display:none}
+  .stanza > textarea.stanza-text{display:none;resize:none}
+  textarea{resize:none}
+  .stanza-readonly{display:block;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none;font-family:Consolas,monospace;font-size:16px;line-height:1.45;color:#e9eaf1;background:#171a24;border:1px solid #2a2f3d;border-radius:8px;padding:10px;min-height:48px;cursor:pointer}
+  .stanza-readonly.is-empty{color:#858b9c;font-style:italic;font-family:inherit}
+  .stanza-head{flex-wrap:wrap}
+  .stanza-tools{flex-wrap:wrap;justify-content:flex-end}
+  .stanza-edit-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:6px 14px;font-size:15px;font-weight:700;background:#5b54d6;border-color:#7770ec;color:#fff}
+}
+@media (min-width:641px){ .stanza-overlay{display:none} }
 `;
 
 const CHIP_GROUPS = [
@@ -310,6 +333,12 @@ export function songHomePage({ notice = "", version, total = null, nextNumber = 
     "</div>" +
     '<div class="preview-controls"><button type="button" class="secondary" id="preview-prev">← Anterior</button><span class="indicator" id="preview-indicator"></span>' +
     '<button type="button" class="secondary" id="preview-next">Próxima →</button><button type="button" id="preview-close">Fechar prévia (Esc)</button></div>' +
+    "</div></div>" +
+    '<div class="overlay stanza-overlay" id="overlay-stanza" hidden><div class="stanza-modal" role="dialog" aria-modal="true" aria-labelledby="stanza-edit-title">' +
+    '<div class="stanza-modal-head"><strong id="stanza-edit-title">Editando Estrofe 1</strong><button type="button" class="close-x" id="stanza-edit-close" aria-label="Cancelar edição da estrofe">×</button></div>' +
+    '<div class="stanza-modal-body">' + chipsBar() +
+    '<textarea id="stanza-edit-text" class="stanza-solo" spellcheck="false" placeholder="Digite a estrofe (cada caixa vira um slide)"></textarea></div>' +
+    '<div class="stanza-modal-foot"><button type="button" class="secondary" id="stanza-edit-cancel">Cancelar</button><button type="button" id="stanza-edit-done">Concluir</button></div>' +
     "</div></div>" +
     '<script src="/admin/assets/songs.js" defer><\/script>';
   return layout("Louvores", "<style>" + homeStyles + "</style>" + body, { authenticated: true, version, section: "songs" });

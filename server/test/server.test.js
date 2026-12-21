@@ -277,6 +277,23 @@ test("abas Ilustrados e Avisos no novo padrão visual, script do painel e busca 
   assert.match(songsJs, /function clearSearchResults/);
 });
 
+test("celular: estrofes bloqueadas com botão Editar e tela dedicada de uma estrofe", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const home = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
+  assert.match(home, /id="overlay-stanza" hidden/);
+  assert.match(home, /id="stanza-edit-title"/);
+  assert.match(home, /id="stanza-edit-text" class="stanza-solo"/);
+  assert.match(home, /id="stanza-edit-cancel"/);
+  assert.match(home, /id="stanza-edit-done"/);
+  assert.match(home, /\.stanza-edit-btn\{display:none\}/);
+  assert.match(home, /\.stanza > textarea\.stanza-text\{display:none/);
+  assert.match(home, /\.editor > \.chips-bar\{display:none\}/);
+  const js = await (await fetch(`${base}/admin/assets/songs.js`, { headers: { cookie } })).text();
+  assert.match(js, /data-act": "edit-stanza"|data-act=\\"edit-stanza/);
+  assert.match(js, /Editando Estrofe /);
+  assert.match(js, /Estrofe vazia — toque em Editar/);
+});
+
 test("migração 0003, upload/remoção de slides ilustrados no /admin e streaming /media/illustrated com anti-path-traversal", async () => {
   const migrationSql = fs.readFileSync(path.resolve(import.meta.dirname, "..", "..", "migrations", "0003_song_illustrated_slides.sql"), "utf8");
   db.exec(migrationSql);
