@@ -524,7 +524,7 @@ function projectSongSlide(songId: string, slidePosition: number, requestedMode?:
         contentType: "song",
         text: "",
         songId: illSlide.song_id,
-        songNumber: /^GL\s*-\s*/i.test(illSlide.title) ? null : illSlide.number,
+        songNumber: /^CIAS\s*-\s*/i.test(illSlide.title) ? null : illSlide.number,
         songTitle: illSlide.title,
         songMode: "illustrated",
         illustratedImageUrl: illustratedMediaUrl(illSlide.sha256),
@@ -558,7 +558,7 @@ function projectSongSlide(songId: string, slidePosition: number, requestedMode?:
     contentType: "song",
     text: slide.text,
     songId: slide.song_id,
-    songNumber: /^GL\s*-\s*/i.test(slide.title) ? null : slide.number,
+    songNumber: /^CIAS\s*-\s*/i.test(slide.title) ? null : slide.number,
     songTitle: slide.title,
     songMode: "text",
     illustratedImageUrl: null,
@@ -879,10 +879,10 @@ function registerIpc() {
       `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count,
          EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated
        FROM songs s JOIN song_slides sl ON sl.song_id=s.id
-       WHERE (${titleConditions}) OR (s.number = ? AND s.title NOT LIKE 'GL - %')
+       WHERE (${titleConditions}) OR s.number = ?
        GROUP BY s.id
        ORDER BY CASE
-         WHEN s.number = ? AND s.title NOT LIKE 'GL - %' THEN 0
+         WHEN s.number = ? THEN 0
          WHEN s.normalized_title = ? THEN 1
          WHEN s.normalized_title LIKE ? ESCAPE '\\' THEN 2
          ELSE 3 END,

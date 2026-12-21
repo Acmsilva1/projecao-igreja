@@ -24,10 +24,6 @@ function isRepeatMarker(text: string) {
   return /^\(?\s*(?:\d+\s*X|X\s*\d+)(?:\s+(?:NO\s+)?(?:FINAL|IN[ÍI]CIO))?\s*\)?$/i.test(text.trim());
 }
 
-function isGroupSong(title: string) {
-  return /^GL\s*-\s*/i.test(title);
-}
-
 function normalizeFilterText(value: string) {
   return value
     .normalize("NFD")
@@ -1211,7 +1207,7 @@ export function App() {
           <div className="playlist-list" aria-label="Lista de reprodução">
               {playlist.map((song, index) => <div className={`playlist-item${selectedPlaylistSongId === song.id ? " selected" : ""}${songScreenLocked ? " locked" : ""}`} key={song.id} aria-disabled={songScreenLocked} onClick={() => { if (songScreenLocked) return; setSelectedPlaylistSongId(song.id); void selectSong(song.id); }} onDoubleClick={() => { if (songScreenLocked) showToast("Não é possível trocar a lista durante a projeção de um louvor. Pressione Esc para voltar ao lobby."); }} title={songScreenLocked ? "Lista bloqueada até voltar ao lobby (Esc)" : "Clique para abrir as estrofes"}>
                 <span className="playlist-index">{String(index + 1).padStart(2, "0")}</span>
-                <span className="playlist-copy"><strong>{song.title}{song.is_illustrated ? " (ilustrado)" : ""}</strong><small>{isGroupSong(song.title) ? "Grupo de Louvor" : `Louvor ${String(song.number).padStart(2, "0")}`}</small></span>
+                <span className="playlist-copy"><strong>{song.title}{song.is_illustrated ? " (ilustrado)" : ""}</strong><small>{`Louvor ${String(song.number).padStart(2, "0")}`}</small></span>
                 <button className={`song-queue-project${songProjectionBlockedByBible ? " is-locked" : ""}`} disabled={projectionLocked} aria-label={songProjectionBlockedByBible ? "Projeção de louvor bloqueada enquanto um versículo está ao vivo" : "Projetar este louvor desde a estrofe 1"} title={songProjectionBlockedByBible ? "Versículo em projeção · volte ao lobby para projetar um louvor" : "Projetar este louvor desde a estrofe 1"} onClick={(event) => { event.stopPropagation(); void startSongProjection(song.id); }}>{songProjectionBlockedByBible ? <span aria-hidden="true">🔒</span> : <span className="play-pulse">▶</span>}</button>
                 <button className="playlist-remove" aria-label={`Remover ${song.title} da lista`} disabled={songScreenLocked} onClick={(event) => { event.stopPropagation(); removeSongFromPlaylist(song.id); }}>×</button>
               </div>)}
@@ -1266,7 +1262,7 @@ export function App() {
                 <div className="results-heading">{songs.length} {songs.length === 1 ? "RESULTADO" : "RESULTADOS"}</div>
                 {songs.map((song) => (
                   <button className={`song-result${playlist.some((item) => item.id === song.id) ? " selected" : ""}`} key={song.id} onClick={() => void chooseSearchedSong(song)}>
-                    {!isGroupSong(song.title) && <span className="song-number">{String(song.number).padStart(2, "0")}</span>}
+                    <span className="song-number">{String(song.number).padStart(2, "0")}</span>
                     <span className="song-result-copy"><span className="song-result-title">{song.title}{song.is_illustrated ? " (ilustrado)" : ""}</span><span className="song-slide-count">{song.slide_count} estrofes</span></span>
                     {playlist.some((item) => item.id === song.id) && <span className="song-added-mark" aria-label="Adicionado à lista">✓</span>}
                   </button>
@@ -1281,7 +1277,7 @@ export function App() {
                 <>
                   <div className="song-detail-heading">
                     <div className="song-detail-titleblock">
-                      <div className="song-detail-meta"><div className="eyebrow">{isGroupSong(selectedSong.title) ? "GRUPO DE LOUVOR" : `LOUVOR ${String(selectedSong.number).padStart(2, "0")}`}</div></div>
+                      <div className="song-detail-meta"><div className="eyebrow">{`LOUVOR ${String(selectedSong.number).padStart(2, "0")}`}</div></div>
                       <h2>{selectedSong.title}</h2>
                     </div>
                     {selectedSong.isIllustrated && (

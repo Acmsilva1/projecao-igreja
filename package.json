@@ -1,6 +1,6 @@
 {
   "name": "projecao-igreja",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "private": true,
   "description": "Aplicativo de projeção para igreja: funciona offline e sincroniza dados com o servidor quando há internet",
   "main": "dist-electron/main.js",
@@ -10,10 +10,11 @@
     "start": "electron .",
     "package:win": "npm run build && electron-builder --win && node scripts/keep-current-release.mjs",
     "server": "npm --prefix server start",
-    "test": "npm run test:server && npm run test:sync && npm run test:preload",
+    "test": "npm run test:server && npm run test:sync && npm run test:preload && npm run test:song-number",
     "test:server": "npm --prefix server test",
     "test:sync": "tsc -p tsconfig.electron.json && node --disable-warning=ExperimentalWarning tests/sync.test.mjs",
-    "test:preload": "node tests/preload-api.test.mjs"
+    "test:preload": "node tests/preload-api.test.mjs",
+    "test:song-number": "node --disable-warning=ExperimentalWarning tests/song-number-display.test.mjs"
   },
   "dependencies": {
     "@meshesha/pptxjs": "2.0.0",
