@@ -2,16 +2,18 @@ import fs from "node:fs";
 import http from "node:http";
 import { createAuth } from "./auth.js";
 import { readVersion } from "./db.js";
+import * as notices from "./repositories/notices.js";
 import * as songs from "./repositories/songs.js";
 import { serveStatic } from "./static.js";
 import * as views from "./views.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "same-origin",
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
 class HttpError extends Error {
@@ -31,26 +33,47 @@ const sendJson = (res, status, data, headers = {}) =>
 const sendHtml = (res, status, html) => send(res, status, html, { "Content-Type": "text/html; charset=utf-8" });
 const redirect = (res, location, headers = {}) => send(res, 303, "", { Location: location, ...headers });
 
-function readBody(req) {
+function readRawBody(req, maxBytes = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         reject(new HttpError(413, "Requisição grande demais"));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
   });
 }
 
+async function readBody(req) {
+  return (await readRawBody(req, MAX_BODY_BYTES)).toString("utf8");
+}
+
 async function readForm(req) {
   return new URLSearchParams(await readBody(req));
+}
+
+async function readMultipartForm(req) {
+  const contentType = req.headers["content-type"] ?? "";
+  if (contentType.toLowerCase().startsWith("multipart/form-data")) {
+    const raw = await readRawBody(req, MAX_UPLOAD_BYTES);
+    const request = new Request("http://localhost/upload", {
+      method: "POST",
+      headers: { "content-type": contentType },
+      body: raw,
+    });
+    return request.formData();
+  }
+  const params = await readForm(req);
+  const fd = new FormData();
+  for (const [k, v] of params.entries()) fd.append(k, v);
+  return fd;
 }
 
 async function readJson(req) {
@@ -133,9 +156,59 @@ export function createApp({ config, db, snapshots }) {
     return { number: form.get("number") ?? "", title: form.get("title") ?? "", stanzas: songs.parseStanzas(form.get("stanzas") ?? "") };
   }
 
+  async function adminNoticeRoutes(req, res, url, method, version) {
+    const path = url.pathname;
+    if (path === "/admin/notices" && method === "GET") {
+      return sendHtml(res, 200, views.noticeListPage({
+        notices: notices.listNotices(db),
+        notice: url.searchParams.get("ok") ?? "",
+        version,
+      }));
+    }
+    if (path === "/admin/notices/new" && method === "GET") {
+      return sendHtml(res, 200, views.noticeFormPage({ version }));
+    }
+    if (path === "/admin/notices" && method === "POST") {
+      const form = await readMultipartForm(req);
+      const kind = String(form.get("kind") ?? "").trim().toLowerCase();
+      const title = String(form.get("title") ?? "");
+      const contentText = String(form.get("contentText") ?? "");
+      let imageData = null;
+      const file = form.get("image");
+      if (file && typeof file === "object" && typeof file.arrayBuffer === "function") {
+        imageData = Buffer.from(await file.arrayBuffer());
+      }
+      try {
+        const result = notices.createNotice(db, { title, kind, contentText, imageData });
+        return redirect(res, `/admin/notices?ok=${encodeURIComponent(`Aviso "${result.notice.title}" salvo. Versão dos dados: ${result.version}.`)}`);
+      } catch (error) {
+        if (!(error instanceof notices.NoticeValidationError)) throw error;
+        return sendHtml(res, 422, views.noticeFormPage({ values: { kind, title, contentText }, errors: error.messages, version }));
+      }
+    }
+    const imgMatch = /^\/admin\/notices\/([^/]+)\/image$/.exec(path);
+    if (imgMatch && method === "GET") {
+      const item = notices.getNotice(db, decodeURIComponent(imgMatch[1]));
+      if (!item || item.kind !== "image" || !item.image_data) throw new HttpError(404, "Imagem não encontrada");
+      return send(res, 200, Buffer.from(item.image_data), {
+        "Content-Type": item.mime_type || "image/jpeg",
+        "Cache-Control": "private, max-age=300",
+      });
+    }
+    const delMatch = /^\/admin\/notices\/([^/]+)\/delete$/.exec(path);
+    if (delMatch && method === "POST") {
+      const result = notices.deleteNotice(db, decodeURIComponent(delMatch[1]));
+      return redirect(res, `/admin/notices?ok=${encodeURIComponent(`Aviso excluído. Versão dos dados: ${result.version}.`)}`);
+    }
+    throw new HttpError(404, "Página não encontrada");
+  }
+
   async function adminRoutes(req, res, url, method) {
     const version = readVersion(db).version;
     const path = url.pathname;
+    if (path === "/admin/notices" || path.startsWith("/admin/notices/")) {
+      return adminNoticeRoutes(req, res, url, method, version);
+    }
     if (path === "/admin" && method === "GET") {
       const query = url.searchParams.get("q") ?? "";
       return sendHtml(res, 200, views.songListPage({ songs: songs.listSongs(db, query), query, notice: url.searchParams.get("ok") ?? "", version }));
@@ -267,8 +340,8 @@ export function createApp({ config, db, snapshots }) {
     let message = "Erro interno";
     let details;
     if (error instanceof HttpError) ({ status, message } = error);
-    else if (error instanceof songs.ValidationError) { status = 400; message = "Dados inválidos"; details = error.messages; }
-    else if (error instanceof songs.NotFoundError) { status = 404; message = error.message; }
+    else if (error instanceof songs.ValidationError || error instanceof notices.NoticeValidationError) { status = 400; message = "Dados inválidos"; details = error.messages; }
+    else if (error instanceof songs.NotFoundError || error instanceof notices.NoticeNotFoundError) { status = 404; message = error.message; }
     else console.error("Erro ao processar", req.method, req.url, error);
     if (res.headersSent) return res.destroy();
     if ((req.url ?? "").startsWith("/api/")) return sendJson(res, status, details ? { error: message, details } : { error: message });

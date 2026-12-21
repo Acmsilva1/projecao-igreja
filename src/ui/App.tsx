@@ -129,7 +129,11 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
 function ProjectionCanvas({ state }: { state: ProjectionState }) {
   const live = state.mode === "CONTENT" && (state.contentType === "personal" ? Boolean(state.personalPresentationId) : Boolean(state.text));
   const standbyNotice = !live && state.mode === "STANDBY" && state.standbyMode === "notice" && state.standbyNoticeId && state.standbyNoticeFormat;
-  const background = live ? state.slideBackgroundDataUrl : state.backgroundDataUrl;
+  const standbyDocNotice = Boolean(standbyNotice && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx"));
+  const standbyImageNotice = Boolean(standbyNotice && state.standbyNoticeFormat === "image" && state.standbyNoticeImageDataUrl);
+  const standbyTextNotice = Boolean(standbyNotice && state.standbyNoticeFormat === "text" && state.standbyNoticeText);
+  const usesSlideTheme = (live && state.contentType !== "personal") || standbyTextNotice;
+  const background = usesSlideTheme ? state.slideBackgroundDataUrl : (standbyImageNotice || standbyDocNotice ? null : state.backgroundDataUrl);
   const titleWords = state.songTitle?.trim().split(/\s+/) ?? [];
   const titleFirstWord = titleWords[0] ?? "";
   const titleRemainder = titleWords.slice(1).join(" ");
@@ -264,8 +268,16 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     return () => observer.disconnect();
   }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" || standbyNotice ? " personal-projection-canvas" : ""}${live ? ` slide-theme-${state.slideBackgroundSource}` : ""}`} style={{ ...backgroundStyle(background, live && state.slideBackgroundSource === "church" && state.contentType !== "personal"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
-    {standbyNotice && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+    {standbyDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
+    {standbyImageNotice && state.standbyNoticeImageDataUrl && <img className="standby-image-stage" src={state.standbyNoticeImageDataUrl} alt={state.standbyNoticeName ?? "Aviso de espera"} />}
+    {standbyTextNotice && state.standbyNoticeText && <>
+      <div className="standby-text-stage">
+        {state.standbyNoticeName && <div className="standby-text-heading">{state.standbyNoticeName}</div>}
+        <p className={`standby-text-body${state.standbyNoticeText.length > 180 ? " is-long" : ""}`}>{state.standbyNoticeText}</p>
+      </div>
+      {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
+    </>}
     {live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
       ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
       : live ? <>
@@ -294,9 +306,11 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
   </div>;
 }
 
-function TemplatesPanel({ state, onSelectTheme, onChooseNotice, onSetStandbyMode, onSetNoticePosition }: {
+function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition }: {
   state: ProjectionState;
+  notices: StandbyNoticeItem[];
   onSelectTheme: (source: ProjectionState["slideBackgroundSource"]) => void;
+  onSelectDbNotice: (id: string) => void;
   onChooseNotice: () => void;
   onSetStandbyMode: (mode: ProjectionState["standbyMode"]) => void;
   onSetNoticePosition: (position: number, count: number) => void;
@@ -311,20 +325,49 @@ function TemplatesPanel({ state, onSelectTheme, onChooseNotice, onSetStandbyMode
     { source: "blue-ocean" as const, title: "Azul oceano" },
     { source: "blue-deep" as const, title: "Azul profundo" },
   ];
+  const isLocalDocNotice = Boolean(
+    state.standbyNoticeId && state.standbyNoticeSource === "local"
+    && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx"),
+  );
+  const isLocalImageNotice = Boolean(
+    state.standbyNoticeId && state.standbyNoticeSource === "local"
+    && state.standbyNoticeFormat === "image" && state.standbyNoticeImageDataUrl,
+  );
   return <section className="templates-page">
-    <header className="templates-page-heading"><div><div className="eyebrow">APARÊNCIA E TELA DE ESPERA</div><h2>Templates</h2><p>Escolha o fundo dos slides e defina o aviso que ficará na tela auxiliar durante a espera.</p></div></header>
+    <header className="templates-page-heading"><div><div className="eyebrow">APARÊNCIA E TELA DE ESPERA</div><h2>Templates</h2><p>Escolha o fundo dos slides e defina o aviso fixo da tela auxiliar durante a espera. Ao projetar qualquer louvor, Bíblia ou estudo, a projeção assume prioridade total.</p></div></header>
     <section className="templates-section"><div className="templates-section-title"><div><h3>Temas de projeção</h3><p>A tarja vermelha com o título do louvor é fixa e aparece sobre qualquer tema.</p></div><span className="template-current">Ativo: {slideBackgroundLabel(state.slideBackgroundSource)}</span></div>
       <div className="templates-theme-grid">{themes.map((theme) => <button key={theme.source} className={`theme-gallery-card${state.slideBackgroundSource === theme.source ? " selected" : ""}`} onClick={() => onSelectTheme(theme.source)} title={`Usar ${theme.title}`}>
         <span className={`template-background-sample${theme.source === "church" ? " church-sample" : ` slide-theme-${theme.source}`}`}><b className="template-sample-label">{theme.source === "church" ? "PADRÃO ICM" : "AZUL"}</b>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
         <span className="theme-gallery-card-label">{theme.title}</span>{state.slideBackgroundSource === theme.source && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
       </button>)}</div>
     </section>
-    <section className="templates-section standby-template-section"><div className="templates-section-title"><div><h3>Template da tela de espera</h3><p>O aviso escolhido fica salvo neste dispositivo; o papel de parede do notebook continua disponível.</p></div><button className="personal-select-button" onClick={onChooseNotice}>Escolher aviso</button></div>
+    <section className="templates-section standby-template-section"><div className="templates-section-title"><div><h3>Template da tela de espera</h3><p>Use a página inicial do desktop como Padrão, clique em um aviso da biblioteca abaixo ou salve um novo arquivo (PNG, JPG, PDF ou PPTX).</p></div><button className="personal-select-button" onClick={onChooseNotice}>Novo aviso (PNG/JPG/PDF/PPTX)</button></div>
       <div className="template-choice-row">
-        <button className={`template-choice${state.standbyMode === "wallpaper" ? " selected" : ""}`} onClick={() => onSetStandbyMode("wallpaper")}><span className="standby-wallpaper-sample">PAPEL DE PAREDE</span><strong>Papel de parede do notebook</strong></button>
-        <button className={`template-choice${state.standbyMode === "notice" ? " selected" : ""}`} disabled={!state.standbyNoticeId} onClick={() => onSetStandbyMode("notice")}><span className="standby-notice-sample">AVISO</span><strong>{state.standbyNoticeName ?? "Nenhum aviso selecionado"}</strong></button>
+        <button className={`template-choice${state.standbyMode === "wallpaper" ? " selected" : ""}`} onClick={() => onSetStandbyMode("wallpaper")}><span className="standby-wallpaper-sample">PADRÃO</span><strong>Padrão (Desktop do notebook)</strong></button>
+        <button className={`template-choice${state.standbyMode === "notice" ? " selected" : ""}`} disabled={!state.standbyNoticeId} onClick={() => onSetStandbyMode("notice")}><span className="standby-notice-sample">AVISO ATIVO</span><strong>{state.standbyNoticeName ?? "Nenhum aviso selecionado"}</strong></button>
       </div>
-      {state.standbyNoticeId && state.standbyNoticeFormat && <div className="standby-notice-editor">
+      {notices.length > 0 && <div className="standby-gallery-block">
+        <div className="standby-gallery-header"><h4>Avisos da biblioteca ({notices.length})</h4><span>Clique para fixar na tela de espera</span></div>
+        <div className="standby-notice-gallery">
+          {notices.map((item) => {
+            const selected = state.standbyMode === "notice" && state.standbyNoticeSource === "db" && state.standbyNoticeId === item.id;
+            return <button key={item.id} className={`notice-gallery-card${selected ? " selected" : ""}`} onClick={() => onSelectDbNotice(item.id)} title={`Usar aviso: ${item.title}`}>
+              <span className={`notice-thumb-frame${item.kind === "text" ? ` is-text slide-theme-${state.slideBackgroundSource}` : ""}`}>
+                {item.kind === "image" && item.imageDataUrl
+                  ? <img className="notice-thumb-img" src={item.imageDataUrl} alt={item.title} />
+                  : <span className="notice-thumb-text">{item.contentText}</span>}
+                <span className="notice-kind-badge">{item.kind === "image" ? "IMAGEM" : "TEXTO"}</span>
+              </span>
+              <span className="notice-gallery-label">{item.title}</span>
+              {selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
+            </button>;
+          })}
+        </div>
+      </div>}
+      {isLocalImageNotice && state.standbyNoticeImageDataUrl && <div className="standby-notice-editor">
+        <div className="standby-notice-preview standby-local-image-preview"><img className="standby-image-stage" src={state.standbyNoticeImageDataUrl} alt={state.standbyNoticeName ?? "Aviso local"} /></div>
+      </div>}
+      {isLocalDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <div className="standby-notice-editor">
         <div className="standby-notice-preview"><PersonalSlideRenderer key={`template-notice:${state.standbyNoticeId}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso", format: state.standbyNoticeFormat }} slidePosition={noticePosition} onSlideCount={(count) => { setNoticeCount(count); if (state.standbyNoticeSlideCount !== count) onSetNoticePosition(noticePosition, count); }} /></div>
         <div className="standby-notice-controls"><button disabled={noticePosition <= 1} onClick={() => { const next = Math.max(1, noticePosition - 1); setNoticePosition(next); onSetNoticePosition(next, noticeCount); }}>‹</button><span>Slide {noticePosition} de {noticeCount}</span><button disabled={noticePosition >= noticeCount} onClick={() => { const next = Math.min(noticeCount, noticePosition + 1); setNoticePosition(next); onSetNoticePosition(next, noticeCount); }}>›</button></div>
       </div>}
@@ -421,7 +464,7 @@ export function App() {
     songTitle: null, slidePosition: null, slideCount: null, bibleBookId: null,
     bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
     personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null, backgroundDataUrl: null,
-    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
+    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -457,6 +500,7 @@ export function App() {
   const [error, setError] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
+  const [standbyNotices, setStandbyNotices] = useState<StandbyNoticeItem[]>([]);
   const [retryingSync, setRetryingSync] = useState(false);
   const bookFilterRef = useRef<HTMLInputElement>(null);
   const chapterFilterRef = useRef<HTMLInputElement>(null);
@@ -964,6 +1008,20 @@ export function App() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível alterar a tela de espera."); }
   }
 
+  useEffect(() => {
+    if (projectionView) return;
+    let active = true;
+    void window.projectionApp.listStandbyNotices()
+      .then((items) => { if (active) setStandbyNotices(items); })
+      .catch(() => { if (active) setStandbyNotices([]); });
+    return () => { active = false; };
+  }, [projectionView, dataRevision]);
+
+  async function selectDbStandbyNotice(id: string) {
+    try { setState(await window.projectionApp.selectDbStandbyNotice(id)); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível selecionar o aviso."); }
+  }
+
   async function chooseStandbyNotice() {
     try { setState(await window.projectionApp.chooseStandbyNotice()); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível escolher o aviso."); }
@@ -1314,7 +1372,9 @@ export function App() {
             onSlideCount={setPersonalSlideCount}
             SlideRenderer={PersonalSlideRenderer}
           /> : <TemplatesPanel state={state}
+            notices={standbyNotices}
             onSelectTheme={(source) => { void selectSlideBackground(source); }}
+            onSelectDbNotice={(id) => { void selectDbStandbyNotice(id); }}
             onChooseNotice={() => void chooseStandbyNotice()}
             onSetStandbyMode={(mode) => { void selectStandbyMode(mode); }}
             onSetNoticePosition={(position, count) => { void setNoticePosition(position, count); }}

@@ -12,6 +12,16 @@ type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep
 type StandbyMode = "wallpaper" | "notice";
 type ProjectionFont = "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
 type PersonalPresentationFormat = "pdf" | "pptx";
+type StandbyNoticeFormat = "pdf" | "pptx" | "image" | "text";
+type StandbyNoticeSource = "db" | "local";
+type StandbyNoticeItem = {
+  id: string;
+  title: string;
+  kind: "image" | "text";
+  contentText: string | null;
+  imageDataUrl: string | null;
+  sortOrder: number;
+};
 type SelectedPersonalPresentation = { id: string; name: string; format: PersonalPresentationFormat; path: string };
 
 type ProjectionState = {
@@ -39,7 +49,10 @@ type ProjectionState = {
   standbyMode: StandbyMode;
   standbyNoticeId: string | null;
   standbyNoticeName: string | null;
-  standbyNoticeFormat: PersonalPresentationFormat | null;
+  standbyNoticeFormat: StandbyNoticeFormat | null;
+  standbyNoticeSource: StandbyNoticeSource | null;
+  standbyNoticeImageDataUrl: string | null;
+  standbyNoticeText: string | null;
   standbyNoticePosition: number;
   standbyNoticeSlideCount: number;
   projectionFont: ProjectionFont;
@@ -61,7 +74,7 @@ let projectionState: ProjectionState = {
   songTitle: null, slidePosition: null, slideCount: null,
   bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
   personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null,
-  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
+  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
   songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
 };
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -168,12 +181,156 @@ function readStandbyMode(): StandbyMode {
   return readSetting("standby_mode") === "notice" ? "notice" : "wallpaper";
 }
 
-function readStandbyNotice() {
-  const saved = readSetting("standby_notice") as { id?: unknown; name?: unknown; format?: unknown; filename?: unknown; slidePosition?: unknown; slideCount?: unknown } | null;
-  if (!saved || typeof saved.id !== "string" || typeof saved.filename !== "string" || typeof saved.name !== "string" || (saved.format !== "pdf" && saved.format !== "pptx")) return null;
-  const storedPath = path.resolve(app.getPath("userData"), "standby", path.basename(saved.filename));
-  if (!storedPath.startsWith(`${path.resolve(app.getPath("userData"), "standby")}${path.sep}`) || !fs.existsSync(storedPath)) return null;
-  return { id: saved.id, name: saved.name, format: saved.format as PersonalPresentationFormat, path: storedPath, slidePosition: typeof saved.slidePosition === "number" ? Math.max(1, saved.slidePosition) : 1, slideCount: typeof saved.slideCount === "number" ? Math.max(1, saved.slideCount) : 1 };
+function hasStandbyNoticesTable() {
+  if (!database) return false;
+  const row = database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='standby_notices'").get();
+  return Boolean(row);
+}
+
+function listStandbyNotices(): StandbyNoticeItem[] {
+  if (!database || !hasStandbyNoticesTable()) return [];
+  const rows = database.prepare(`
+    SELECT id, title, kind, content_text, mime_type, image_data, sort_order
+    FROM standby_notices
+    ORDER BY sort_order ASC, title ASC
+  `).all() as Array<{
+    id: string;
+    title: string;
+    kind: string;
+    content_text: string | null;
+    mime_type: string | null;
+    image_data: Buffer | Uint8Array | null;
+    sort_order: number;
+  }>;
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    kind: row.kind === "image" ? "image" : "text",
+    contentText: row.content_text ?? null,
+    imageDataUrl: row.kind === "image" && row.image_data
+      ? `data:${row.mime_type || "image/jpeg"};base64,${Buffer.from(row.image_data).toString("base64")}`
+      : null,
+    sortOrder: Number(row.sort_order ?? 0),
+  }));
+}
+
+function readDbStandbyNotice(id: string): StandbyNoticeItem | null {
+  if (!database || !hasStandbyNoticesTable()) return null;
+  const row = database.prepare(`
+    SELECT id, title, kind, content_text, mime_type, image_data, sort_order
+    FROM standby_notices
+    WHERE id = ?
+  `).get(id) as {
+    id: string;
+    title: string;
+    kind: string;
+    content_text: string | null;
+    mime_type: string | null;
+    image_data: Buffer | Uint8Array | null;
+    sort_order: number;
+  } | undefined;
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    kind: row.kind === "image" ? "image" : "text",
+    contentText: row.content_text ?? null,
+    imageDataUrl: row.kind === "image" && row.image_data
+      ? `data:${row.mime_type || "image/jpeg"};base64,${Buffer.from(row.image_data).toString("base64")}`
+      : null,
+    sortOrder: Number(row.sort_order ?? 0),
+  };
+}
+
+function readStandbyNotice(): {
+  source: StandbyNoticeSource;
+  id: string;
+  name: string;
+  format: StandbyNoticeFormat;
+  path?: string;
+  imageDataUrl?: string | null;
+  text?: string | null;
+  slidePosition: number;
+  slideCount: number;
+} | null {
+  const saved = readSetting("standby_notice") as {
+    source?: unknown;
+    id?: unknown;
+    name?: unknown;
+    format?: unknown;
+    filename?: unknown;
+    mimeType?: unknown;
+    slidePosition?: unknown;
+    slideCount?: unknown;
+  } | null;
+  if (!saved || typeof saved.id !== "string") return null;
+
+  if (saved.source === "db") {
+    const dbNotice = readDbStandbyNotice(saved.id);
+    if (!dbNotice) return null;
+    return {
+      source: "db",
+      id: dbNotice.id,
+      name: dbNotice.title,
+      format: dbNotice.kind,
+      imageDataUrl: dbNotice.imageDataUrl,
+      text: dbNotice.contentText,
+      slidePosition: 1,
+      slideCount: 1,
+    };
+  }
+
+  if (typeof saved.filename !== "string" || typeof saved.name !== "string") return null;
+  if (saved.format !== "pdf" && saved.format !== "pptx" && saved.format !== "image") return null;
+  const standbyDir = path.resolve(app.getPath("userData"), "standby");
+  const storedPath = path.resolve(standbyDir, path.basename(saved.filename));
+  if (!storedPath.startsWith(`${standbyDir}${path.sep}`) || !fs.existsSync(storedPath)) return null;
+
+  if (saved.format === "image") {
+    const ext = path.extname(storedPath).toLowerCase();
+    const mimeType = typeof saved.mimeType === "string" ? saved.mimeType : (ext === ".png" ? "image/png" : "image/jpeg");
+    const imageDataUrl = `data:${mimeType};base64,${fs.readFileSync(storedPath).toString("base64")}`;
+    return {
+      source: "local",
+      id: saved.id,
+      name: saved.name,
+      format: "image",
+      path: storedPath,
+      imageDataUrl,
+      text: null,
+      slidePosition: 1,
+      slideCount: 1,
+    };
+  }
+
+  return {
+    source: "local",
+    id: saved.id,
+    name: saved.name,
+    format: saved.format as PersonalPresentationFormat,
+    path: storedPath,
+    imageDataUrl: null,
+    text: null,
+    slidePosition: typeof saved.slidePosition === "number" ? Math.max(1, saved.slidePosition) : 1,
+    slideCount: typeof saved.slideCount === "number" ? Math.max(1, saved.slideCount) : 1,
+  };
+}
+
+function applyStandbyNoticeToState(mode?: StandbyMode) {
+  const notice = readStandbyNotice();
+  const effectiveMode: StandbyMode = (mode ?? readStandbyMode()) === "notice" && notice ? "notice" : "wallpaper";
+  projectionState = {
+    ...projectionState,
+    standbyMode: effectiveMode,
+    standbyNoticeId: notice?.id ?? null,
+    standbyNoticeName: notice?.name ?? null,
+    standbyNoticeFormat: notice?.format ?? null,
+    standbyNoticeSource: notice?.source ?? null,
+    standbyNoticeImageDataUrl: notice?.imageDataUrl ?? null,
+    standbyNoticeText: notice?.text ?? null,
+    standbyNoticePosition: notice?.slidePosition ?? 1,
+    standbyNoticeSlideCount: notice?.slideCount ?? 1,
+  };
 }
 
 function readProjectionFont(): ProjectionFont {
@@ -455,7 +612,11 @@ function startSync() {
       openDatabaseConnection();
     },
     onStatus: () => sendToOperator("sync:status", currentSyncStatus()),
-    onDataReplaced: () => sendToOperator("sync:dataChanged"),
+    onDataReplaced: () => {
+      applyStandbyNoticeToState();
+      broadcastProjection();
+      sendToOperator("sync:dataChanged");
+    },
   }, readDataVersion(database));
   syncClient.start(SYNC_INTERVAL_MS);
   startAutoUpdate(serverUrl, UPDATE_CHECK_INTERVAL_MS, (state, progress) => {
@@ -765,7 +926,9 @@ function registerIpc() {
     const selected = selectedPersonalPresentation;
     const standbyNotice = readStandbyNotice();
     const file = typeof id === "string" && selected?.id === id ? selected
-      : typeof id === "string" && standbyNotice?.id === id ? standbyNotice : null;
+      : typeof id === "string" && standbyNotice?.id === id && standbyNotice.path && (standbyNotice.format === "pdf" || standbyNotice.format === "pptx")
+        ? { id: standbyNotice.id, name: standbyNotice.name, format: standbyNotice.format, path: standbyNotice.path }
+        : null;
     if (!file) {
       throw new Error("Este arquivo não está mais selecionado em Estudos.");
     }
@@ -780,14 +943,36 @@ function registerIpc() {
     return { id: file.id, name: file.name, format: file.format, bytes: new Uint8Array(bytes) };
   });
 
+  ipcMain.handle("standby:listNotices", (event) => {
+    assertOperator(event);
+    return listStandbyNotices();
+  });
+
+  ipcMain.handle("standby:selectDbNotice", (event, id: unknown) => {
+    assertOperator(event);
+    if (typeof id !== "string" || !id.trim()) throw new Error("Aviso inválido.");
+    const dbNotice = readDbStandbyNotice(id);
+    if (!dbNotice) throw new Error("Aviso não encontrado na biblioteca.");
+    writeSetting("standby_notice", { source: "db", id: dbNotice.id, name: dbNotice.title, format: dbNotice.kind });
+    writeSetting("standby_mode", "notice");
+    applyStandbyNoticeToState("notice");
+    broadcastProjection();
+    return projectionState;
+  });
+
   ipcMain.handle("standby:chooseNotice", async (event) => {
     assertOperator(event);
     if (!operatorWindow) throw new Error("Janela do operador indisponível.");
-    const result = await dialog.showOpenDialog(operatorWindow, { title: "Escolher aviso de espera", properties: ["openFile"], filters: [{ name: "Apresentações", extensions: ["pdf", "pptx"] }] });
+    const result = await dialog.showOpenDialog(operatorWindow, {
+      title: "Salvar novo aviso (PNG, JPG, PDF ou PPTX)",
+      properties: ["openFile"],
+      filters: [{ name: "Avisos (Imagem, PDF ou PPTX)", extensions: ["png", "jpg", "jpeg", "pdf", "pptx"] }],
+    });
     if (result.canceled || result.filePaths.length === 0) return projectionState;
     const sourcePath = path.resolve(result.filePaths[0]);
     const extension = path.extname(sourcePath).toLowerCase();
-    if (extension !== ".pdf" && extension !== ".pptx") throw new Error("Escolha um arquivo PDF ou PPTX.");
+    const allowedExt = new Set([".png", ".jpg", ".jpeg", ".pdf", ".pptx"]);
+    if (!allowedExt.has(extension)) throw new Error("Escolha um arquivo PNG, JPG, PDF ou PPTX.");
     const details = await fs.promises.stat(sourcePath);
     if (!details.isFile() || details.size < 8 || details.size > 120 * 1024 * 1024) throw new Error("O arquivo precisa ter até 120 MB.");
     const handle = await fs.promises.open(sourcePath, "r");
@@ -796,17 +981,21 @@ function registerIpc() {
     try { ({ bytesRead: signatureLength } = await handle.read(signature, 0, signature.length, 0)); }
     finally { await handle.close(); }
     const header = signature.subarray(0, signatureLength);
+    const isPng = extension === ".png" && header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47;
+    const isJpeg = (extension === ".jpg" || extension === ".jpeg") && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
     const isPdf = extension === ".pdf" && header.includes(Buffer.from("%PDF-"));
     const isPptx = extension === ".pptx" && header[0] === 0x50 && header[1] === 0x4b;
-    if (!isPdf && !isPptx) throw new Error("O conteúdo não parece corresponder ao formato do arquivo.");
+    if (!isPng && !isJpeg && !isPdf && !isPptx) throw new Error("O conteúdo não parece corresponder ao formato do arquivo.");
     const folder = path.join(app.getPath("userData"), "standby");
     fs.mkdirSync(folder, { recursive: true });
     const filename = `notice-${randomUUID()}${extension}`;
     await fs.promises.copyFile(sourcePath, path.join(folder, filename));
-    const notice = { id: randomUUID(), name: path.basename(sourcePath), format: extension === ".pdf" ? "pdf" : "pptx", filename, slidePosition: 1, slideCount: 1 };
+    const format: StandbyNoticeFormat = isPng || isJpeg ? "image" : extension === ".pdf" ? "pdf" : "pptx";
+    const mimeType = isPng ? "image/png" : isJpeg ? "image/jpeg" : undefined;
+    const notice = { source: "local", id: randomUUID(), name: path.basename(sourcePath), format, mimeType, filename, slidePosition: 1, slideCount: 1 };
     writeSetting("standby_notice", notice);
     writeSetting("standby_mode", "notice");
-    projectionState = { ...projectionState, standbyMode: "notice", standbyNoticeId: notice.id, standbyNoticeName: notice.name, standbyNoticeFormat: notice.format as PersonalPresentationFormat, standbyNoticePosition: 1, standbyNoticeSlideCount: 1 };
+    applyStandbyNoticeToState("notice");
     broadcastProjection();
     return projectionState;
   });
@@ -814,9 +1003,10 @@ function registerIpc() {
   ipcMain.handle("standby:setNoticePosition", (event, id: unknown, slidePosition: unknown, slideCount: unknown) => {
     assertOperator(event);
     const notice = readStandbyNotice();
-    if (!notice || id !== notice.id || typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1
+    if (!notice || notice.source !== "local" || !notice.path || (notice.format !== "pdf" && notice.format !== "pptx")
+      || id !== notice.id || typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1
       || typeof slideCount !== "number" || !Number.isInteger(slideCount) || slideCount < slidePosition || slideCount > 5000) throw new Error("Slide de aviso inválido.");
-    writeSetting("standby_notice", { id: notice.id, name: notice.name, format: notice.format, filename: path.basename(notice.path), slidePosition, slideCount });
+    writeSetting("standby_notice", { source: "local", id: notice.id, name: notice.name, format: notice.format, filename: path.basename(notice.path), slidePosition, slideCount });
     projectionState = { ...projectionState, standbyNoticePosition: slidePosition, standbyNoticeSlideCount: slideCount };
     broadcastProjection();
     return projectionState;
@@ -911,10 +1101,9 @@ function registerIpc() {
   ipcMain.handle("settings:setStandbyMode", (event, mode: unknown) => {
     assertOperator(event);
     if (mode !== "wallpaper" && mode !== "notice") throw new Error("Modo de espera inválido");
-    if (mode === "notice" && !readStandbyNotice()) throw new Error("Escolha primeiro um slide de aviso na aba Templates.");
+    if (mode === "notice" && !readStandbyNotice()) throw new Error("Escolha primeiro um aviso na aba Templates.");
     writeSetting("standby_mode", mode);
-    const notice = readStandbyNotice();
-    projectionState = { ...projectionState, standbyMode: mode, standbyNoticeId: notice?.id ?? null, standbyNoticeName: notice?.name ?? null, standbyNoticeFormat: notice?.format ?? null, standbyNoticePosition: notice?.slidePosition ?? 1, standbyNoticeSlideCount: notice?.slideCount ?? 1 };
+    applyStandbyNoticeToState(mode);
     broadcastProjection();
     return projectionState;
   });
@@ -955,13 +1144,7 @@ app.whenReady().then(async () => {
   projectionState.slideBackgroundSource = readSlideBackgroundSource();
   projectionState.slideBackgroundDataUrl = resolveSlideBackground(projectionState.slideBackgroundSource);
   projectionState.projectionTemplate = readProjectionTemplate();
-  projectionState.standbyMode = readStandbyMode();
-  const standbyNotice = readStandbyNotice();
-  projectionState.standbyNoticeId = standbyNotice?.id ?? null;
-  projectionState.standbyNoticeName = standbyNotice?.name ?? null;
-  projectionState.standbyNoticeFormat = standbyNotice?.format ?? null;
-  projectionState.standbyNoticePosition = standbyNotice?.slidePosition ?? 1;
-  projectionState.standbyNoticeSlideCount = standbyNotice?.slideCount ?? 1;
+  applyStandbyNoticeToState();
   projectionState.projectionFont = readProjectionFont();
   registerIpc();
   createOperatorWindow();

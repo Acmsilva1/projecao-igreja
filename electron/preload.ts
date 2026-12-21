@@ -25,7 +25,10 @@ type ProjectionState = {
   standbyMode: "wallpaper" | "notice";
   standbyNoticeId: string | null;
   standbyNoticeName: string | null;
-  standbyNoticeFormat: "pdf" | "pptx" | null;
+  standbyNoticeFormat: "pdf" | "pptx" | "image" | "text" | null;
+  standbyNoticeSource: "db" | "local" | null;
+  standbyNoticeImageDataUrl: string | null;
+  standbyNoticeText: string | null;
   standbyNoticePosition: number;
   standbyNoticeSlideCount: number;
   projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
@@ -50,6 +53,14 @@ type BibleChapter = {
   chapter: number;
   chapterCount: number;
   verses: Array<{ verse: number; text: string }>;
+};
+type StandbyNoticeItem = {
+  id: string;
+  title: string;
+  kind: "image" | "text";
+  contentText: string | null;
+  imageDataUrl: string | null;
+  sortOrder: number;
 };
 type PersonalPresentation = { id: string; name: string; format: "pdf" | "pptx" };
 type PersonalPresentationBytes = PersonalPresentation & { bytes: Uint8Array };
@@ -86,6 +97,8 @@ const api = {
     ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, verses),
   choosePersonalPresentation: (): Promise<PersonalPresentation | null> => ipcRenderer.invoke("personal:choose"),
   clearPersonalPresentation: (): Promise<void> => ipcRenderer.invoke("personal:clear"),
+  listStandbyNotices: (): Promise<StandbyNoticeItem[]> => ipcRenderer.invoke("standby:listNotices"),
+  selectDbStandbyNotice: (id: string): Promise<ProjectionState> => ipcRenderer.invoke("standby:selectDbNotice", id),
   chooseStandbyNotice: (): Promise<ProjectionState> => ipcRenderer.invoke("standby:chooseNotice"),
   setStandbyNoticePosition: (id: string, slidePosition: number, slideCount: number): Promise<ProjectionState> => ipcRenderer.invoke("standby:setNoticePosition", id, slidePosition, slideCount),
   readPersonalPresentation: (id: string): Promise<PersonalPresentationBytes> => ipcRenderer.invoke("personal:read", id),

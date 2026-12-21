@@ -183,6 +183,63 @@ test("aceita números até 9999 e cria GL acima de 999", async () => {
   assert.equal((await fetch(`${base}/api/songs/1005`, { method: "DELETE", headers: { cookie, Origin: base } })).status, 200);
 });
 
+
+test("cadastra, exibe e exclui avisos de texto e imagem PNG pelo painel e inclui no snapshot", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const versionBefore = (await (await fetch(`${base}/api/sync/version`)).json()).version;
+
+  const textForm = new FormData();
+  textForm.append("kind", "text");
+  textForm.append("title", "AVISO TESTE");
+  textForm.append("contentText", "LINHA 1\nLINHA 2");
+  const createTextRes = await fetch(`${base}/admin/notices`, {
+    method: "POST",
+    headers: { cookie },
+    body: textForm,
+    redirect: "manual",
+  });
+  assert.equal(createTextRes.status, 303);
+
+  const pngBytes = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  ]);
+  const imgForm = new FormData();
+  imgForm.append("kind", "image");
+  imgForm.append("title", "IMAGEM TESTE");
+  imgForm.append("image", new Blob([pngBytes], { type: "image/png" }), "aviso.png");
+  const createImgRes = await fetch(`${base}/admin/notices`, {
+    method: "POST",
+    headers: { cookie },
+    body: imgForm,
+    redirect: "manual",
+  });
+  assert.equal(createImgRes.status, 303);
+
+  const listHtml = await (await fetch(`${base}/admin/notices`, { headers: { cookie } })).text();
+  assert.match(listHtml, /AVISO TESTE/);
+  assert.match(listHtml, /IMAGEM TESTE/);
+
+  const versionAfter = (await (await fetch(`${base}/api/sync/version`)).json()).version;
+  assert.equal(versionAfter, versionBefore + 2);
+
+  const row = db.prepare("SELECT id FROM standby_notices WHERE title = 'IMAGEM TESTE'").get();
+  assert.ok(row?.id);
+  const imgResp = await fetch(`${base}/admin/notices/${encodeURIComponent(row.id)}/image`, { headers: { cookie } });
+  assert.equal(imgResp.status, 200);
+  assert.equal(imgResp.headers.get("content-type"), "image/png");
+  const gotBytes = Buffer.from(await imgResp.arrayBuffer());
+  assert.deepEqual(gotBytes, pngBytes);
+
+  const delRes = await fetch(`${base}/admin/notices/${encodeURIComponent(row.id)}/delete`, {
+    method: "POST",
+    headers: { cookie },
+    redirect: "manual",
+  });
+  assert.equal(delRes.status, 303);
+  assert.equal(db.prepare("SELECT id FROM standby_notices WHERE id = ?").get(row.id), undefined);
+});
+
 test("rate limit no login", async () => {
   for (let i = 0; i < 3; i += 1) assert.equal((await login("errada-errada")).status, 401);
   assert.equal((await login("errada-errada")).status, 429);

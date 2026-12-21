@@ -107,6 +107,29 @@ test("edição no servidor chega ao banco local na próxima sincronização", as
   assert.equal(replaced, 2, "sem nova versão não baixa de novo");
 });
 
+test("avisos cadastrados no servidor sincronizam para o banco local preservando settings", async () => {
+  const login = await fetch(`${base}/api/auth/login`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PASSWORD }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const form = new FormData();
+  form.append("kind", "text");
+  form.append("title", "AVISO SYNC");
+  form.append("contentText", "REVERÊNCIA E ORAÇÃO");
+  const createRes = await fetch(`${base}/admin/notices`, {
+    method: "POST", headers: { cookie }, body: form, redirect: "manual",
+  });
+  assert.equal(createRes.status, 303);
+  await client.syncNow();
+  assert.equal(client.getStatus().state, "updated");
+  assert.equal(readDataVersion(mainDb), remoteVersion + 2);
+  const syncedNotice = mainDb.prepare("SELECT title, kind, content_text FROM standby_notices WHERE title = 'AVISO SYNC'").get();
+  assert.equal(syncedNotice?.kind, "text");
+  assert.equal(syncedNotice?.content_text, "REVERÊNCIA E ORAÇÃO");
+  const preservedSetting = mainDb.prepare("SELECT value_json FROM settings WHERE key = 'projection_background'").get();
+  assert.equal(JSON.parse(preservedSetting.value_json), "assets/fundo.png");
+});
+
 test("snapshot corrompido é descartado e o banco local continua", async () => {
   const fake = http.createServer((req, res) => {
     if (req.url === "/api/sync/version") return res.end(JSON.stringify({ version: 99 }));
@@ -124,7 +147,7 @@ test("snapshot corrompido é descartado e o banco local continua", async () => {
   fake.close();
   assert.equal(corruptClient.getStatus().state, "offline");
   assert.equal(corruptClient.getStatus().lastSyncAt, lastSyncAt);
-  assert.equal(readDataVersion(mainDb), remoteVersion + 1);
+  assert.equal(readDataVersion(mainDb), remoteVersion + 2);
   assert.equal(fs.existsSync(`${localPath}.download.tmp`), false);
 });
 
