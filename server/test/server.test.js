@@ -241,6 +241,42 @@ test("cadastra, exibe e exclui avisos de texto e imagem PNG pelo painel e inclui
 });
 
 
+test("abas Ilustrados e Avisos no novo padrão visual, script do painel e busca vazia do Editar sem listar louvores", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const panel = await fetch(`${base}/admin/assets/panel.js`, { headers: { cookie } });
+  assert.equal(panel.status, 200);
+  assert.match(panel.headers.get("content-type"), /javascript/);
+  assert.equal((await fetch(`${base}/admin/assets/panel.js`, { redirect: "manual" })).status, 303);
+
+  const ill = await (await fetch(`${base}/admin/illustrated`, { headers: { cookie } })).text();
+  assert.doesNotMatch(ill, /<table>/);
+  assert.match(ill, /id="btn-ill-upload"/);
+  assert.match(ill, /id="ill-search"[^>]*autocomplete="off"/);
+  assert.match(ill, /src="\/admin\/assets\/panel\.js"/);
+
+  const manage = await (await fetch(`${base}/admin/illustrated/1`, { headers: { cookie } })).text();
+  assert.match(manage, /id="btn-ill-replace"/);
+
+  const noticesHtml = await (await fetch(`${base}/admin/notices`, { headers: { cookie } })).text();
+  assert.doesNotMatch(noticesHtml, /<table>/);
+  assert.match(noticesHtml, /id="btn-notice-add"/);
+  assert.match(noticesHtml, /id="overlay-notice-add" hidden/);
+  assert.match(noticesHtml, /data-kind-form="image"/);
+  assert.match(noticesHtml, /data-kind-form="text"/);
+  const noticeNew = await fetch(`${base}/admin/notices/new`, { headers: { cookie } });
+  assert.equal(noticeNew.status, 200);
+
+  const empty = await (await fetch(`${base}/admin/api/songs`, { headers: { cookie } })).json();
+  assert.deepEqual(empty.songs, []);
+  const blank = await (await fetch(`${base}/admin/api/songs?q=%20%20`, { headers: { cookie } })).json();
+  assert.deepEqual(blank.songs, []);
+  const home = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
+  assert.match(home, /id="edit-search"[^>]*autocomplete="off"/);
+  const songsJs = await (await fetch(`${base}/admin/assets/songs.js`, { headers: { cookie } })).text();
+  assert.match(songsJs, /Digite o número ou título do louvor para buscar/);
+  assert.match(songsJs, /function clearSearchResults/);
+});
+
 test("migração 0003, upload/remoção de slides ilustrados no /admin e streaming /media/illustrated com anti-path-traversal", async () => {
   const migrationSql = fs.readFileSync(path.resolve(import.meta.dirname, "..", "..", "migrations", "0003_song_illustrated_slides.sql"), "utf8");
   db.exec(migrationSql);

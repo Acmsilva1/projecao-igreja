@@ -9,6 +9,7 @@ import * as songs from "./repositories/songs.js";
 import { serveStatic } from "./static.js";
 import * as views from "./views.js";
 import { ADMIN_SONGS_JS } from "./admin-songs.js";
+import { ADMIN_PANEL_JS } from "./admin-panel.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
@@ -17,7 +18,7 @@ const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "same-origin",
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self' blob:; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
 class HttpError extends Error {
@@ -336,6 +337,9 @@ export function createApp({ config, db, snapshots }) {
     if (path === "/admin/lista" && method === "GET") {
       const query = url.searchParams.get("q") ?? "";
       return sendHtml(res, 200, views.songListPage({ songs: songs.listSongs(db, query), query, notice: url.searchParams.get("ok") ?? "", version }));
+    }
+    if (path === "/admin/assets/panel.js" && method === "GET") {
+      return send(res, 200, ADMIN_PANEL_JS, { "Content-Type": "text/javascript; charset=utf-8" });
     }
     if (path === "/admin/assets/songs.js" && method === "GET") {
       return send(res, 200, ADMIN_SONGS_JS, { "Content-Type": "text/javascript; charset=utf-8" });

@@ -82,104 +82,8 @@ export function deleteConfirmPage({ song, version }) {
 <form method="post" action="/admin/songs/${song.number}/delete" class="row"><button class="danger">Excluir definitivamente</button><a class="button secondary" href="/admin/songs/${song.number}">Cancelar</a></form>`, { authenticated: true, version, section: "songs" });
 }
 
-export function noticeListPage({ notices, notice = "", version }) {
-  const rows = notices.map((item) => {
-    const preview = item.kind === "image"
-      ? `<img class="thumb" src="/admin/notices/${encodeURIComponent(item.id)}/image" alt="${escapeHtml(item.title)}">`
-      : `<div class="excerpt">${escapeHtml((item.content_text ?? "").split("\n").slice(0, 3).join("\n"))}</div>`;
-    const meta = item.kind === "image" ? `${Math.max(1, Math.round((item.image_bytes ?? 0) / 1024))} KB` : "Texto";
-    return `<tr>
-<td>${preview}</td>
-<td><strong>${escapeHtml(item.title)}</strong><div class="muted"><span class="badge">${item.kind === "image" ? "Imagem" : "Texto"}</span> · ${meta}</div></td>
-<td style="text-align:right"><form method="post" action="/admin/notices/${encodeURIComponent(item.id)}/delete"><button class="secondary">Excluir</button></form></td>
-</tr>`;
-  }).join("");
-  return layout("Avisos", `<div class="row" style="justify-content:space-between"><h1>Avisos da tela de espera</h1><a class="button" href="/admin/notices/new">Novo aviso</a></div>
-<p class="muted">Os avisos cadastrados aqui sincronizam automaticamente para a aba <strong>Templates</strong> do app da igreja.</p>
-${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
-<p class="muted">${notices.length} avisos cadastrados</p>
-<table><thead><tr><th>PRÉVIA</th><th>AVISO</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="muted">Nenhum aviso cadastrado ainda.</td></tr>`}</tbody></table>`, { authenticated: true, version, section: "notices" });
-}
-
-export function noticeFormPage({ values = {}, errors = [], version }) {
-  return layout("Novo aviso", `<p><a href="/admin/notices">← Voltar aos avisos</a></p>
-<h1>Novo aviso</h1>
-${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</div>` : ""}
-<div class="card">
-<h2 style="margin-top:0;font-size:17px">Aviso de imagem (PNG ou JPG)</h2>
-<form method="post" action="/admin/notices" enctype="multipart/form-data">
-<input type="hidden" name="kind" value="image">
-<label>Título do aviso<input name="title" value="${escapeHtml(values.kind === "image" ? values.title ?? "" : "")}" maxlength="120" required placeholder="Ex.: Culto de Ceia"></label>
-<label>Arquivo PNG ou JPG (até 5 MB)<input type="file" name="image" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required></label>
-<button>Salvar imagem</button>
-</form>
-</div>
-<div class="card">
-<h2 style="margin-top:0;font-size:17px">Aviso de texto</h2>
-<form method="post" action="/admin/notices" enctype="multipart/form-data">
-<input type="hidden" name="kind" value="text">
-<label>Título do aviso<input name="title" value="${escapeHtml(values.kind === "text" ? values.title ?? "" : "")}" maxlength="120" required placeholder="Ex.: AVISO PRINCIPAL"></label>
-<label>Texto exibido na tela de espera<textarea class="notice-text" name="contentText" required>${escapeHtml(values.kind === "text" ? values.contentText ?? "" : "")}</textarea></label>
-<button>Salvar texto</button>
-</form>
-</div>`, { authenticated: true, version, section: "notices" });
-}
-
 export function stanzasToText(stanzas) {
   return stanzas.join(`\n${STANZA_SEPARATOR}\n`);
-}
-
-export function illustratedListPage({ songs, query = "", notice = "", errors = [], version }) {
-  const rows = songs.map((song) => {
-    const thumb = song.first_sha256
-      ? `<img class="thumb" src="/media/illustrated/${escapeHtml(song.first_sha256)}.webp" alt="${escapeHtml(song.title)}">`
-      : "";
-    const kb = Math.max(1, Math.round((song.total_bytes ?? 0) / 1024));
-    return `<tr>
-<td>${thumb}</td>
-<td class="num">${isGroupSong(song.title) ? "GL" : String(song.number).padStart(2, "0")}</td>
-<td><a href="/admin/illustrated/${song.number}"><strong>${escapeHtml(song.title)}</strong></a><div class="muted">${song.slide_count} slides · ${kb} KB</div></td>
-<td style="text-align:right"><div class="row" style="justify-content:flex-end"><a class="button secondary" href="/admin/illustrated/${song.number}">Gerenciar</a><form method="post" action="/admin/illustrated/${song.number}/delete"><button class="secondary">Remover</button></form></div></td>
-</tr>`;
-  }).join("");
-  return layout("Louvores ilustrados", `<div class="row" style="justify-content:space-between"><h1>Louvores ilustrados</h1></div>
-<p class="muted">As imagens ficam fora do SQLite e são sincronizadas de forma incremental por SHA-256 para o cache local do app.</p>
-${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
-${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</div>` : ""}
-<div class="card">
-<h2 style="margin-top:0;font-size:17px">Vincular ou substituir slides ilustrados</h2>
-<form method="post" action="/admin/illustrated" enctype="multipart/form-data">
-<div class="grid">
-<label>Número do louvor<input name="number" inputmode="numeric" required placeholder="Ex.: 828"></label>
-<label>Imagens dos slides na ordem (PNG, JPG ou WebP)<input type="file" name="images" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple required></label>
-</div>
-<button>Enviar slides ilustrados</button>
-</form>
-</div>
-<form method="get" action="/admin/illustrated" class="row" style="margin-bottom:14px"><input name="q" value="${escapeHtml(query)}" placeholder="Buscar louvor ilustrado por número ou título" style="flex:1"><button class="secondary">Buscar</button></form>
-<p class="muted">${songs.length} louvores ilustrados</p>
-<table><thead><tr><th>CAPA</th><th>Nº</th><th>LOUVOR</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="muted">Nenhum louvor ilustrado cadastrado ainda.</td></tr>`}</tbody></table>`, { authenticated: true, version, section: "illustrated" });
-}
-
-export function illustratedManagePage({ song, notice = "", errors = [], version }) {
-  const thumbs = song.slides.map((slide) => `<div class="card" style="padding:10px;margin:0">
-<div class="muted" style="margin-bottom:6px">Slide ${slide.position} · ${Math.max(1, Math.round(slide.size_bytes / 1024))} KB</div>
-<img src="/media/illustrated/${escapeHtml(slide.sha256)}.webp" alt="Slide ${slide.position}" style="width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:6px;display:block">
-</div>`).join("");
-  return layout(`Ilustrações · ${song.title}`, `<p><a href="/admin/illustrated">← Voltar aos ilustrados</a></p>
-<h1>${escapeHtml(song.title)}</h1>
-<p class="muted">${isGroupSong(song.title) ? "Grupo de Louvor" : `Louvor ${String(song.number).padStart(2, "0")}`} · ${song.slides.length} slides ilustrados</p>
-${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
-${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</div>` : ""}
-<div class="card">
-<h2 style="margin-top:0;font-size:17px">Substituir slides ilustrados</h2>
-<form method="post" action="/admin/illustrated/${song.number}" enctype="multipart/form-data">
-<label>Selecione todas as imagens na ordem de projeção (PNG, JPG ou WebP)<input type="file" name="images" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple required></label>
-<div class="row"><button>Salvar novos slides</button></form>
-${song.slides.length ? `<form method="post" action="/admin/illustrated/${song.number}/delete"><button class="danger">Remover ilustrações</button></form>` : ""}
-</div>
-</div>
-${song.slides.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">${thumbs}</div>` : `<p class="muted">Este louvor ainda não possui slides ilustrados.</p>`}`, { authenticated: true, version, section: "illustrated" });
 }
 
 const homeStyles = `
@@ -409,4 +313,240 @@ export function songHomePage({ notice = "", version, total = null, nextNumber = 
     "</div></div>" +
     '<script src="/admin/assets/songs.js" defer><\/script>';
   return layout("Louvores", "<style>" + homeStyles + "</style>" + body, { authenticated: true, version, section: "songs" });
+}
+
+const panelCss = `
+/* ===== Padrão visual compartilhado: Ilustrados e Avisos ===== */
+.panel-top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin:4px 0 6px}
+.panel-top h1{margin:0 0 6px}
+.panel-summary{margin:0;line-height:1.5}
+.panel-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:12px 22px;border-radius:14px;font-size:17px;font-weight:700;border:1px solid #7770ec;background:linear-gradient(160deg,#4b45c6,#2f2b86);color:#fff;cursor:pointer;box-shadow:0 8px 24px #0005}
+.panel-action.alt{border-color:#2f9d78;background:linear-gradient(160deg,#237a5c,#15503c)}
+.panel-action:hover{filter:brightness(1.1)}
+.panel-search{position:relative;margin:16px 0 10px}
+.panel-search input{font-size:16px;padding:13px 14px}
+.panel-count{margin:0 0 12px}
+.media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.media-card{display:flex;flex-direction:column;border:1px solid #262a36;border-radius:14px;background:#141822;overflow:hidden;transition:border-color .12s}
+.media-card:hover{border-color:#4a4f8a}
+.media-card[hidden]{display:none}
+.media-thumb{position:relative;display:block;width:100%;aspect-ratio:16/9;background:#05070c;border:0;padding:0;cursor:pointer;overflow:hidden}
+.media-thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.media-thumb .thumb-hint{position:absolute;right:8px;bottom:8px;background:#000a;color:#fff;font-size:12px;padding:3px 8px;border-radius:999px;opacity:0;transition:opacity .12s}
+.media-thumb:hover .thumb-hint,.media-thumb:focus .thumb-hint{opacity:1}
+.text-thumb{width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:10px 14px;box-sizing:border-box;text-align:center;color:#fff;white-space:pre-line;font-size:14px;line-height:1.3;background-color:#062c61;background-image:radial-gradient(ellipse at 50% 110%,#147fc055,transparent 48%),linear-gradient(120deg,#031c49 0%,#064f87 50%,#052959 100%);overflow:hidden}
+.media-body{padding:10px 12px 4px;display:flex;flex-direction:column;gap:4px}
+.media-title{display:flex;gap:8px;align-items:baseline;font-weight:700;line-height:1.3}
+.media-title .n{color:#aaa5ff;font-variant-numeric:tabular-nums;flex:0 0 auto}
+.media-title .t{min-width:0;overflow-wrap:anywhere}
+.media-meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;color:#858b9c;font-size:12px}
+.media-actions{display:flex;gap:8px;flex-wrap:nowrap;padding:10px 12px 12px;margin-top:auto}
+.media-actions>*{flex:1 1 0;min-width:0}
+.media-actions button,.media-actions .button{width:100%;text-align:center;padding:8px 6px;font-size:14px;white-space:nowrap}
+.media-actions form{display:flex;margin:0}
+.badge.kind-image{background:#1d3a4a;color:#9fd3f0}
+.badge.kind-text{background:#3a3116;color:#ffd766}
+.empty-state{border:1px dashed #393e4c;border-radius:14px;padding:28px 16px;text-align:center;color:#858b9c}
+.modal-foot .spacer{flex:1}
+.viewer-modal{width:min(1100px,96vw);display:flex;flex-direction:column;gap:12px}
+.viewer-stage{position:relative;width:100%;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;border:1px solid #1d3f6e;display:flex;align-items:center;justify-content:center;container-type:size}
+.viewer-stage img{width:100%;height:100%;object-fit:contain;display:block}
+.viewer-stage .text-thumb{font-size:clamp(12px,6cqh,64px);padding:6% 8%}
+.viewer-head{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#e9eaf1}
+.viewer-head strong{font-size:17px;min-width:0;overflow-wrap:anywhere}
+.kind-tabs{display:flex;gap:8px;margin-bottom:14px}
+.kind-tabs button{flex:1;min-height:44px;background:#1b1e28;border-color:#393e4c;color:#d2d3de}
+.kind-tabs button.active{background:#7770ec;border-color:#7770ec;color:#fff}
+.file-preview{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:4px 0 12px}
+.file-preview figure{margin:0;border:1px solid #2c3142;border-radius:8px;overflow:hidden;background:#000}
+.file-preview img{width:100%;aspect-ratio:16/9;object-fit:contain;display:block}
+.file-preview figcaption{font-size:11px;color:#858b9c;padding:3px 6px;background:#141822}
+.manage-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.viewer-modal .preview-controls{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
+.viewer-modal .preview-controls .indicator{min-width:120px;text-align:center;color:#d2d3de}
+.viewer-modal .preview-controls [hidden]{display:none}
+.manage-grid .media-card .media-body{padding-bottom:10px}
+@media (max-width:640px){
+  .panel-top{align-items:stretch;flex-direction:column;gap:10px}
+  .panel-action{width:100%;min-height:56px}
+  .media-grid{grid-template-columns:1fr;gap:12px}
+  .media-thumb .thumb-hint{opacity:1}
+  .media-actions button,.media-actions .button{min-height:44px;font-size:15px}
+  .panel-search input{font-size:16px}
+  .overlay.preview-overlay#overlay-viewer{padding:0;align-items:stretch;justify-content:stretch;overflow:hidden}
+  #overlay-viewer .viewer-modal{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:100dvh;border-radius:0;border:0;padding:12px;box-sizing:border-box;background:#0b0d14;overflow:auto}
+  #overlay-viewer .viewer-stage{flex:0 0 auto;margin:auto 0}
+  #overlay-viewer .viewer-head{margin-bottom:auto}
+  #overlay-viewer .preview-controls{margin-top:auto}
+  .manage-grid{grid-template-columns:1fr}
+  .viewer-modal .preview-controls{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;width:100%}
+  .viewer-modal .preview-controls button{min-height:46px}
+  .viewer-modal .preview-controls #viewer-close-2{grid-column:1 / -1}
+}
+`;
+
+function panelStyles() {
+  return "<style>" + homeStyles + panelCss + "</style>";
+}
+
+function normalizeSearchText(value) {
+  return String(value ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
+function illustratedUploadForm(idPrefix, { number = "", lockNumber = false } = {}) {
+  const action = lockNumber ? "/admin/illustrated/" + Number(number) : "/admin/illustrated";
+  return '<form method="post" action="' + action + '" enctype="multipart/form-data" data-upload-form>' +
+    (lockNumber
+      ? '<input type="hidden" name="number" value="' + Number(number) + '">'
+      : '<label>Número do louvor<input name="number" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" required placeholder="Ex.: 828" value="' + escapeHtml(number) + '"></label>') +
+    '<label>Imagens dos slides na ordem de projeção (PNG, JPG ou WebP)<input type="file" name="images" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple required data-preview-input></label>' +
+    '<div class="file-preview" data-file-preview hidden></div>' +
+    '<button type="submit">' + (lockNumber ? "Salvar novos slides" : "Enviar slides ilustrados") + "</button>" +
+    "</form>";
+}
+
+export function illustratedListPage({ songs, query = "", notice = "", errors = [], version }) {
+  const totalSlides = songs.reduce((sum, song) => sum + Number(song.slide_count ?? 0), 0);
+  const cards = songs.map((song) => {
+    const hashes = String(song.slide_hashes ?? song.first_sha256 ?? "").split(",").filter((h) => /^[a-f0-9]{64}$/.test(h));
+    const thumb = song.first_sha256
+      ? '<img src="/media/illustrated/' + escapeHtml(song.first_sha256) + '.webp" alt="Slide 1 de ' + escapeHtml(song.title) + '" loading="lazy" decoding="async">'
+      : "";
+    const kb = Math.max(1, Math.round((song.total_bytes ?? 0) / 1024));
+    const search = normalizeSearchText(song.number + " " + String(song.number).padStart(2, "0") + " " + song.title);
+    return '<article class="media-card" data-ill-card data-search="' + escapeHtml(search) + '" data-number="' + Number(song.number) + '" data-title="' + escapeHtml(song.title) + '" data-slides="' + hashes.join(",") + '">' +
+      '<button type="button" class="media-thumb" data-view-ill aria-label="Ver slides de ' + escapeHtml(song.title) + '">' + thumb + '<span class="thumb-hint">Ver slides</span></button>' +
+      '<div class="media-body"><div class="media-title"><span class="n">' + String(song.number).padStart(2, "0") + '</span><span class="t">' + escapeHtml(song.title) + "</span></div>" +
+      '<div class="media-meta"><span>' + song.slide_count + " slides</span><span>·</span><span>" + kb + " KB</span></div></div>" +
+      '<div class="media-actions"><button type="button" class="secondary" data-view-ill>Ver slides</button>' +
+      '<a class="button secondary" href="/admin/illustrated/' + Number(song.number) + '">Gerenciar</a>' +
+      '<form method="post" action="/admin/illustrated/' + Number(song.number) + '/delete" data-confirm="Remover as ilustrações do louvor ' + Number(song.number) + ' · ' + escapeHtml(song.title) + '?"><button class="secondary">Remover</button></form></div>' +
+      "</article>";
+  }).join("");
+  const body = panelStyles() +
+    '<div class="panel-top"><div><h1>Louvores ilustrados</h1>' +
+    '<p class="muted panel-summary">' + songs.length + (songs.length === 1 ? " louvor ilustrado" : " louvores ilustrados") + (query ? " encontrados" : "") + " · " + totalSlides + " slides · versão dos dados: " + escapeHtml(version) + "</p></div>" +
+    '<button type="button" class="panel-action alt" id="btn-ill-upload">＋ Enviar / substituir ilustrados</button></div>' +
+    '<p class="muted">As imagens são sincronizadas automaticamente para o app da igreja.</p>' +
+    (notice ? '<p class="notice">' + escapeHtml(notice) + "</p>" : "") +
+    (errors.length ? '<div class="error">' + errors.map(escapeHtml).join("<br>") + "</div>" : "") +
+    '<form method="get" action="/admin/illustrated" class="panel-search" role="search"><input name="q" id="ill-search" value="' + escapeHtml(query) + '" autocomplete="off" placeholder="Buscar ilustrado por número ou título" aria-label="Buscar louvor ilustrado"></form>' +
+    '<p class="muted panel-count" id="ill-count"></p>' +
+    (songs.length
+      ? '<div class="media-grid" id="ill-grid">' + cards + '</div><p class="empty-state" id="ill-empty" hidden>Nenhum louvor ilustrado encontrado para essa busca.</p>'
+      : '<p class="empty-state">' + (query ? "Nenhum louvor ilustrado encontrado para essa busca. " : "Nenhum louvor ilustrado cadastrado ainda. ") + '<a href="/admin/illustrated">Ver todos</a></p>') +
+    '<noscript><p class="muted">Sem JavaScript, use a busca enviando o formulário com Enter.</p></noscript>' +
+    // Modal upload
+    '<div class="overlay" id="overlay-ill-upload"' + (errors.length ? '' : ' hidden') + '><div class="modal" role="dialog" aria-modal="true" aria-labelledby="ill-upload-heading">' +
+    '<div class="modal-head"><h2 id="ill-upload-heading">Enviar / substituir ilustrados</h2><button type="button" class="close-x" data-close-ill-upload aria-label="Fechar">×</button></div>' +
+    '<div class="modal-body"><p class="muted" style="margin-top:0">Informe o número do louvor e selecione todas as imagens na ordem. Se o louvor já tiver slides ilustrados, eles serão substituídos.</p>' +
+    illustratedUploadForm("new") + "</div>" +
+    '<div class="modal-foot"><span class="spacer"></span><button type="button" class="secondary" data-close-ill-upload>Cancelar</button></div>' +
+    "</div></div>" +
+    viewerModalHtml() +
+    '<script src="/admin/assets/panel.js" defer><\/script>';
+  return layout("Louvores ilustrados", body, { authenticated: true, version, section: "illustrated" });
+}
+
+function viewerModalHtml() {
+  return '<div class="overlay preview-overlay" id="overlay-viewer" hidden><div class="viewer-modal" role="dialog" aria-modal="true" aria-label="Visualização">' +
+    '<div class="viewer-head"><strong id="viewer-title"></strong><button type="button" class="close-x" id="viewer-close" aria-label="Fechar">×</button></div>' +
+    '<div class="viewer-stage" id="viewer-stage"></div>' +
+    '<div class="preview-controls" id="viewer-controls"><button type="button" class="secondary" id="viewer-prev">← Anterior</button><span class="indicator" id="viewer-indicator"></span>' +
+    '<button type="button" class="secondary" id="viewer-next">Próxima →</button><button type="button" id="viewer-close-2">Fechar (Esc)</button></div>' +
+    "</div></div>";
+}
+
+export function illustratedManagePage({ song, notice = "", errors = [], version }) {
+  const hashes = song.slides.map((slide) => slide.sha256).filter((h) => /^[a-f0-9]{64}$/.test(h));
+  const thumbs = song.slides.map((slide, index) => '<article class="media-card">' +
+    '<button type="button" class="media-thumb" data-view-slide="' + index + '" aria-label="Ver slide ' + slide.position + '">' +
+    '<img src="/media/illustrated/' + escapeHtml(slide.sha256) + '.webp" alt="Slide ' + slide.position + '" loading="lazy" decoding="async"><span class="thumb-hint">Ampliar</span></button>' +
+    '<div class="media-body"><div class="media-meta"><span>Slide ' + slide.position + "</span><span>·</span><span>" + Math.max(1, Math.round(slide.size_bytes / 1024)) + " KB</span></div></div></article>").join("");
+  const body = panelStyles() +
+    '<p style="margin-top:0"><a href="/admin/illustrated">← Voltar aos ilustrados</a></p>' +
+    '<div class="panel-top"><div><h1>' + escapeHtml(song.title) + "</h1>" +
+    '<p class="muted panel-summary">Louvor ' + String(song.number).padStart(2, "0") + " · " + song.slides.length + " slides ilustrados · versão dos dados: " + escapeHtml(version) + "</p></div>" +
+    '<div class="row"><button type="button" class="panel-action alt" id="btn-ill-replace">Substituir slides</button>' +
+    (song.slides.length ? '<form method="post" action="/admin/illustrated/' + Number(song.number) + '/delete" data-confirm="Remover todas as ilustrações do louvor ' + Number(song.number) + '?" style="margin:0"><button class="danger" style="min-height:52px">Remover ilustrações</button></form>' : "") +
+    "</div></div>" +
+    (notice ? '<p class="notice">' + escapeHtml(notice) + "</p>" : "") +
+    (errors.length ? '<div class="error">' + errors.map(escapeHtml).join("<br>") + "</div>" : "") +
+    '<div data-ill-card data-number="' + Number(song.number) + '" data-title="' + escapeHtml(song.title) + '" data-slides="' + hashes.join(",") + '" hidden></div>' +
+    (song.slides.length ? '<div class="manage-grid">' + thumbs + "</div>" : '<p class="empty-state">Este louvor ainda não possui slides ilustrados.</p>') +
+    '<div class="overlay" id="overlay-ill-upload" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="ill-upload-heading">' +
+    '<div class="modal-head"><h2 id="ill-upload-heading">Substituir slides · ' + escapeHtml(song.title) + '</h2><button type="button" class="close-x" data-close-ill-upload aria-label="Fechar">×</button></div>' +
+    '<div class="modal-body"><p class="muted" style="margin-top:0">Selecione todas as imagens na ordem de projeção. Os slides atuais serão substituídos.</p>' +
+    illustratedUploadForm("replace", { number: song.number, lockNumber: true }) + "</div>" +
+    '<div class="modal-foot"><span class="spacer"></span><button type="button" class="secondary" data-close-ill-upload>Cancelar</button></div>' +
+    "</div></div>" +
+    viewerModalHtml() +
+    '<script src="/admin/assets/panel.js" defer><\/script>';
+  return layout("Ilustrações · " + song.title, body, { authenticated: true, version, section: "illustrated" });
+}
+
+function noticeFormsHtml(values = {}) {
+  const imageTitle = values.kind === "image" ? values.title ?? "" : "";
+  const textTitle = values.kind === "text" ? values.title ?? "" : "";
+  const textContent = values.kind === "text" ? values.contentText ?? "" : "";
+  return '<div class="kind-tabs" role="tablist"><button type="button" class="' + (values.kind === "text" ? "" : "active") + '" data-kind-tab="image">Imagem (PNG ou JPG)</button>' +
+    '<button type="button" class="' + (values.kind === "text" ? "active" : "") + '" data-kind-tab="text">Texto</button></div>' +
+    '<form method="post" action="/admin/notices" enctype="multipart/form-data" data-kind-form="image"' + (values.kind === "text" ? " hidden" : "") + ">" +
+    '<input type="hidden" name="kind" value="image">' +
+    '<label>Título do aviso<input name="title" value="' + escapeHtml(imageTitle) + '" maxlength="120" autocomplete="off" required placeholder="Ex.: Culto de Ceia"></label>' +
+    '<label>Arquivo PNG ou JPG (até 5 MB)<input type="file" name="image" accept="image/png,image/jpeg,.png,.jpg,.jpeg" required data-preview-input></label>' +
+    '<div class="file-preview" data-file-preview hidden></div>' +
+    "<button>Salvar imagem</button></form>" +
+    '<form method="post" action="/admin/notices" enctype="multipart/form-data" data-kind-form="text"' + (values.kind === "text" ? "" : " hidden") + ">" +
+    '<input type="hidden" name="kind" value="text">' +
+    '<label>Título do aviso<input name="title" value="' + escapeHtml(textTitle) + '" maxlength="120" autocomplete="off" required placeholder="Ex.: AVISO PRINCIPAL"></label>' +
+    '<label>Texto exibido na tela de espera<textarea class="notice-text" name="contentText" required>' + escapeHtml(textContent) + "</textarea></label>" +
+    "<button>Salvar texto</button></form>" +
+    '<noscript><style>.kind-tabs{display:none}form[data-kind-form][hidden]{display:block}</style></noscript>';
+}
+
+export function noticeListPage({ notices, notice = "", version }) {
+  const images = notices.filter((n) => n.kind === "image").length;
+  const texts = notices.length - images;
+  const cards = notices.map((item) => {
+    const id = encodeURIComponent(item.id);
+    const isImage = item.kind === "image";
+    const preview = isImage
+      ? '<img src="/admin/notices/' + id + '/image" alt="' + escapeHtml(item.title) + '" loading="lazy" decoding="async">'
+      : '<span class="text-thumb">' + escapeHtml(item.content_text ?? "") + "</span>";
+    const meta = isImage ? Math.max(1, Math.round((item.image_bytes ?? 0) / 1024)) + " KB" : (item.content_text ?? "").length + " caracteres";
+    return '<article class="media-card" data-notice-card data-id="' + escapeHtml(item.id) + '" data-kind="' + (isImage ? "image" : "text") + '" data-title="' + escapeHtml(item.title) + '">' +
+      (isImage ? "" : '<template data-notice-text>' + escapeHtml(item.content_text ?? "") + "</template>") +
+      '<button type="button" class="media-thumb" data-view-notice aria-label="Visualizar aviso ' + escapeHtml(item.title) + '">' + preview + '<span class="thumb-hint">Visualizar</span></button>' +
+      '<div class="media-body"><div class="media-title"><span class="t">' + escapeHtml(item.title) + "</span></div>" +
+      '<div class="media-meta"><span class="badge ' + (isImage ? "kind-image" : "kind-text") + '">' + (isImage ? "Imagem" : "Texto") + "</span><span>" + meta + "</span></div></div>" +
+      '<div class="media-actions"><button type="button" class="secondary" data-view-notice>Visualizar</button>' +
+      '<form method="post" action="/admin/notices/' + id + '/delete" data-confirm="Excluir o aviso ' + escapeHtml(item.title) + '? Ele some do app na próxima sincronização."><button class="secondary">Excluir</button></form></div>' +
+      "</article>";
+  }).join("");
+  const body = panelStyles() +
+    '<div class="panel-top"><div><h1>Avisos da tela de espera</h1>' +
+    '<p class="muted panel-summary">' + notices.length + (notices.length === 1 ? " aviso" : " avisos") + " · " + images + (images === 1 ? " imagem" : " imagens") + " · " + texts + " texto · versão dos dados: " + escapeHtml(version) + "</p></div>" +
+    '<button type="button" class="panel-action" id="btn-notice-add">＋ Adicionar aviso</button></div>' +
+    '<p class="muted">Os avisos cadastrados aqui sincronizam automaticamente para a aba <strong>Templates</strong> do app da igreja.</p>' +
+    (notice ? '<p class="notice">' + escapeHtml(notice) + "</p>" : "") +
+    (notices.length > 3 ? '<div class="panel-search"><input id="notice-search" autocomplete="off" placeholder="Filtrar avisos por título" aria-label="Filtrar avisos"></div>' : "") +
+    (notices.length ? '<div class="media-grid" id="notice-grid">' + cards + '</div><p class="empty-state" id="notice-empty" hidden>Nenhum aviso encontrado.</p>' : '<p class="empty-state">Nenhum aviso cadastrado ainda. Use <strong>Adicionar aviso</strong> para criar o primeiro.</p>') +
+    '<noscript><p><a class="button" href="/admin/notices/new">Novo aviso</a></p></noscript>' +
+    '<div class="overlay" id="overlay-notice-add" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="notice-add-heading">' +
+    '<div class="modal-head"><h2 id="notice-add-heading">Adicionar aviso</h2><button type="button" class="close-x" data-close-notice-add aria-label="Fechar">×</button></div>' +
+    '<div class="modal-body">' + noticeFormsHtml() + "</div>" +
+    '<div class="modal-foot"><span class="spacer"></span><button type="button" class="secondary" data-close-notice-add>Cancelar</button></div>' +
+    "</div></div>" +
+    viewerModalHtml() +
+    '<script src="/admin/assets/panel.js" defer><\/script>';
+  return layout("Avisos", body, { authenticated: true, version, section: "notices" });
+}
+
+export function noticeFormPage({ values = {}, errors = [], version }) {
+  const body = panelStyles() +
+    '<p style="margin-top:0"><a href="/admin/notices">← Voltar aos avisos</a></p><h1>Novo aviso</h1>' +
+    (errors.length ? '<div class="error">' + errors.map(escapeHtml).join("<br>") + "</div>" : "") +
+    '<div class="card">' + noticeFormsHtml(values) + "</div>";
+  return layout("Novo aviso", body + '<script src="/admin/assets/panel.js" defer><\/script>', { authenticated: true, version, section: "notices" });
 }

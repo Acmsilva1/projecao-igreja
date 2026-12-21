@@ -90,6 +90,7 @@ export function listIllustratedSongs(db, query = "") {
       count(sis.id) AS slide_count,
       sum(sis.size_bytes) AS total_bytes,
       (SELECT sha256 FROM song_illustrated_slides first_s WHERE first_s.song_id = s.id ORDER BY first_s.position LIMIT 1) AS first_sha256
+      ,(SELECT group_concat(ordered.sha256, ',') FROM (SELECT sha256 FROM song_illustrated_slides o WHERE o.song_id = s.id ORDER BY o.position) ordered) AS slide_hashes
     FROM songs s
     JOIN song_illustrated_slides sis ON sis.song_id = s.id
   `;

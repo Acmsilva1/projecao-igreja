@@ -108,9 +108,8 @@ export function searchSongs(db, rawQuery = "", limit = 30) {
     slide_count: row.slide_count,
     is_illustrated: Boolean(row.is_illustrated),
   }));
-  if (!query) {
-    return map(db.prepare("SELECT " + columns + " FROM songs s LEFT JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT ?").all(limit));
-  }
+  // Busca vazia não lista nada: no modal Editar os louvores só aparecem depois de digitar.
+  if (!query) return [];
   if (/^\d+$/.test(query)) {
     const exact = query.length <= 4 ? Number(query) : -1;
     return map(db.prepare(
