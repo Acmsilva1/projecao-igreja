@@ -34,7 +34,7 @@ th{color:#858b9c;font-size:11px;letter-spacing:.1em}.num{width:60px;color:#aaa5f
 `;
 
 function layout(title, body, { authenticated = false, version = null, section = "songs" } = {}) {
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${escapeHtml(title)} · Projeção Igreja</title><style>${styles}</style></head><body>
 ${authenticated ? `<header><div class="row"><strong>PROJEÇÃO IGREJA · PAINEL</strong><nav><a href="/admin" class="${section === "songs" ? "active" : ""}">Louvores</a><a href="/admin/illustrated" class="${section === "illustrated" ? "active" : ""}">Ilustrados</a><a href="/admin/notices" class="${section === "notices" ? "active" : ""}">Avisos</a></nav></div><div class="row">${version !== null ? `<span class="muted" id="header-version">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
 <main>${body}</main></body></html>`;
@@ -254,6 +254,86 @@ input.search-big{font-size:18px;padding:14px}
 .preview-controls{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
 .preview-controls .indicator{min-width:150px;text-align:center;color:#d2d3de}
 @media (max-width:640px){.home-actions{grid-template-columns:1fr}.editor-top{grid-template-columns:1fr}.big-btn{min-height:140px;font-size:24px}}
+
+/* ===== Ajustes mobile (<= 640px) ===== */
+@media (max-width: 640px) {
+  html, body { max-width: 100%; overflow-x: hidden; }
+  input, textarea, select { font-size: 16px; }
+  button, .button, .chip, .icon-btn, .result, a { touch-action: manipulation; }
+  header { padding: max(10px, env(safe-area-inset-top)) 12px 10px; gap: 8px; }
+  header .row { gap: 8px; }
+  header strong { font-size: 13px; letter-spacing: .05em; }
+  header nav { gap: 4px; }
+  header nav a { padding: 8px 9px; font-size: 14px; }
+  header form button { padding: 8px 12px; min-height: 40px; }
+  main { padding: 16px 12px max(20px, env(safe-area-inset-bottom)); }
+  h1 { font-size: 22px; }
+
+  .home-actions { grid-template-columns: 1fr; gap: 14px; margin: 16px 0; }
+  .big-btn { min-height: 132px; width: 100%; font-size: 26px; border-radius: 16px; }
+  .big-btn .big-icon { font-size: 40px; }
+  #home-summary { line-height: 1.5; }
+
+  /* Modais de Adicionar/Editar em tela cheia */
+  .overlay:not(.preview-overlay) { padding: 0; align-items: stretch; justify-content: stretch; overflow: hidden; }
+  .overlay:not(.preview-overlay) .modal { width: 100vw; max-width: 100vw; height: 100vh; height: 100dvh; max-height: 100vh; max-height: 100dvh; border-radius: 0; border: 0; }
+  .modal-head { flex: 0 0 auto; position: sticky; top: 0; z-index: 6; padding: max(10px, env(safe-area-inset-top)) 14px 10px; background: #141822; }
+  .modal-head h2 { font-size: 18px; }
+  .close-x { min-width: 44px; min-height: 44px; }
+  .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 12px; }
+  .modal-foot { flex: 0 0 auto; position: sticky; bottom: 0; z-index: 6; gap: 8px; padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+  .modal-foot .spacer { display: none; }
+  .modal-foot button { flex: 1 1 calc(50% - 8px); min-height: 46px; padding: 10px 8px; font-size: 15px; }
+  .modal-foot button[hidden] { display: none; }
+
+  .editor-top { grid-template-columns: 1fr; gap: 4px; }
+  .editor-top label { margin-bottom: 8px; }
+  .editor-top input[data-field=number] { max-width: 160px; }
+  .cias-toggle { font-size: 15px; align-items: flex-start; line-height: 1.35; }
+  .cias-toggle input { flex: 0 0 auto; width: 22px; height: 22px; margin-top: 1px; }
+  .cias-toggle code { white-space: nowrap; }
+  .cias-toggle { display: block; }
+  .cias-toggle input { vertical-align: -5px; margin-right: 6px; }
+
+  /* Barra de itens especiais compacta: 2 faixas horizontais roláveis */
+  .chips-bar { top: -12px; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 6px; padding: 6px 8px; margin: 4px 0 10px; }
+  .chip-group { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; white-space: nowrap; scrollbar-width: none; padding-bottom: 2px; }
+  .chip-group::-webkit-scrollbar { display: none; }
+  .chip-group .chip-title { flex: 0 0 auto; font-size: 10px; }
+  .chip { flex: 0 0 auto; min-height: 38px; padding: 7px 12px; font-size: 14px; white-space: nowrap; }
+  .chips-hint { display: none; }
+
+  /* Estrofes */
+  .stanza { padding: 8px; }
+  .stanza-head { gap: 6px; }
+  .stanza-label { font-size: 14px; white-space: nowrap; }
+  .stanza-tools { gap: 5px; flex-wrap: nowrap; }
+  .icon-btn { min-width: 40px; min-height: 40px; padding: 6px 9px; font-size: 14px; }
+  textarea.stanza-text { font-size: 16px; min-height: 88px; }
+  .stanza-actions button { flex: 1 1 auto; min-height: 44px; }
+  .paste-panel textarea { font-size: 16px; }
+
+  /* Busca do Editar */
+  input.search-big { font-size: 16px; padding: 13px 12px; }
+  .result { min-height: 52px; padding: 12px; gap: 10px; flex-wrap: nowrap; }
+  .result-num { min-width: 44px; }
+  .result-title { min-width: 0; overflow-wrap: anywhere; }
+  .result-badge { flex: 0 0 auto; white-space: nowrap; font-size: 12px; }
+  .result-count { flex: 0 0 auto; white-space: nowrap; }
+
+  /* Prévia */
+  .overlay.preview-overlay { padding: 10px; align-items: center; }
+  .preview-modal { width: 100%; max-width: 100%; gap: 10px; }
+  .preview-text { font-size: clamp(9px, 7.5cqh, 60px); }
+  .preview-controls { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; width: 100%; padding-bottom: env(safe-area-inset-bottom); }
+  .preview-controls button { min-height: 46px; font-size: 15px; padding: 10px 8px; }
+  .preview-controls .indicator { min-width: 0; font-size: 14px; white-space: nowrap; }
+  .preview-controls #preview-close { grid-column: 1 / -1; }
+}
+@media (max-width: 380px) {
+  .icon-btn { min-width: 36px; padding: 6px 7px; font-size: 13px; }
+  .stanza-tools { gap: 4px; }
+}
 `;
 
 const CHIP_GROUPS = [
@@ -267,8 +347,10 @@ function chipsBar() {
     const chips = group.items.map(([marker, tip]) =>
       '<button type="button" class="chip ' + group.cls + '" data-marker="' + escapeHtml(marker) + '" data-kind="' + group.kind + '" title="' + escapeHtml(tip + " — insere onde o cursor está parado") + '">' + escapeHtml(marker) + "</button>",
     ).join("");
-    return '<div class="chip-group"><span class="chip-title">' + group.title + "</span>" + chips + "</div>";
-  }).join("");
+    return '<span class="chip-title">' + group.title + "</span>" + chips;
+  });
+  return '<div class="chips-bar" data-chips><div class="chip-group chip-row-voices">' + groups[0] + '</div><div class="chip-group chip-row-marks">' + groups[1] + groups[2] + "</div>" + '<span class="chips-hint">Clique num item para inserir exatamente onde o cursor está parado na estrofe ativa (destacada).</span></div>';
+  //
   return '<div class="chips-bar" data-chips>' + groups + '<span class="chips-hint">Clique num item para inserir exatamente onde o cursor está parado na estrofe ativa (destacada).</span></div>';
 }
 
@@ -279,7 +361,7 @@ function editorMarkup(id) {
     '<label>Número<input data-field="number" inputmode="numeric" maxlength="4" autocomplete="off"></label>' +
     '<label>Título<input data-field="title" maxlength="200" autocomplete="off" placeholder="Ex.: TEU POVO CLAMA"></label>' +
     "</div>" +
-    '<label class="cias-toggle"><input type="checkbox" data-field="cias"> Infantil (<code>CIAS - </code>) — coloca o prefixo no título; na projeção o número fica oculto</label>' +
+    '<label class="cias-toggle"><input type="checkbox" data-field="cias"> Infantil (<code>CIAS&nbsp;-&nbsp;</code>) — coloca o prefixo no título; na projeção o número fica oculto</label>' +
     chipsBar() +
     '<div class="stanzas" data-stanzas></div>' +
     '<div class="stanza-actions"><button type="button" class="secondary" data-act="add-stanza">+ Adicionar estrofe</button>' +
