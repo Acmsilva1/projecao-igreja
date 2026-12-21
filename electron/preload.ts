@@ -32,6 +32,7 @@ type ProjectionState = {
   standbyNoticePosition: number;
   standbyNoticeSlideCount: number;
   projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
+  projectionTransition: "push" | "fade" | "zoom" | "wipe" | "none";
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
@@ -120,6 +121,8 @@ const api = {
   setStandbyMode: (mode: "wallpaper" | "notice"): Promise<ProjectionState> => ipcRenderer.invoke("settings:setStandbyMode", mode),
   setProjectionFont: (font: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia"): Promise<ProjectionState> =>
     ipcRenderer.invoke("settings:setProjectionFont", font),
+  setProjectionTransition: (transition: ProjectionState["projectionTransition"]): Promise<ProjectionState> =>
+    ipcRenderer.invoke("settings:setProjectionTransition", transition),
   getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),
   retrySync: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:retry"),
   downloadAppUpdate: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("app:updateDownload"),

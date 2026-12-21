@@ -32,6 +32,7 @@ type ProjectionState = {
   standbyNoticePosition: number;
   standbyNoticeSlideCount: number;
   projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
+  projectionTransition: "push" | "fade" | "zoom" | "wipe" | "none";
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
@@ -113,6 +114,7 @@ interface Window {
     setSlideBackground: (source: ProjectionState["slideBackgroundSource"]) => Promise<ProjectionState>;
     setStandbyMode: (mode: "wallpaper" | "notice") => Promise<ProjectionState>;
     setProjectionFont: (font: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia") => Promise<ProjectionState>;
+    setProjectionTransition: (transition: ProjectionState["projectionTransition"]) => Promise<ProjectionState>;
     getSyncStatus: () => Promise<SyncStatusInfo>;
     retrySync: () => Promise<SyncStatusInfo>;
     downloadAppUpdate: () => Promise<SyncStatusInfo>;

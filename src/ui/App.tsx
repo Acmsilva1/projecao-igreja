@@ -138,6 +138,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
   const titleRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLParagraphElement>(null);
+  let bibleHeadingMaxSize = 0;
 
   useLayoutEffect(() => {
     if (!live || liveIllustratedSong) return;
@@ -190,6 +191,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     };
 
     const fitBibleHeadingToSize = (heading: HTMLDivElement, targetSize: number) => {
+      targetSize = Math.min(targetSize, bibleHeadingMaxSize || targetSize);
       heading.style.fontSize = `${targetSize}px`;
       if (heading.scrollWidth <= heading.clientWidth + 1) return;
       let low = Math.max(8, targetSize * 0.45);
@@ -210,6 +212,10 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
 
     const fitText = () => {
       const bibleHeading = state.contentType === "bible" ? headingRef.current : null;
+      if (bibleHeading) {
+        bibleHeading.style.removeProperty("font-size");
+        bibleHeadingMaxSize = Number.parseFloat(getComputedStyle(bibleHeading).fontSize) || 0;
+      }
       text.style.removeProperty("font-size");
       text.style.removeProperty("white-space");
       bibleHeading?.style.removeProperty("font-size");
@@ -250,7 +256,59 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
         text.style.whiteSpace = "pre-wrap";
       }
 
-      searchFit(Math.max(8, high * 0.22), high);
+      const bibleFits = searchFit(Math.max(8, high * 0.22), high);
+      if (bibleHeading && bibleFits && text.querySelectorAll(".projected-verse").length === 1) {
+        const wrappedSize = Number.parseFloat(text.style.fontSize) || high;
+        const wrappedLines = Math.round(text.scrollHeight / (wrappedSize * 1.18));
+        if (wrappedLines > 1 && wrappedLines <= 3) {
+          text.style.whiteSpace = "nowrap";
+          text.style.fontSize = `${high}px`;
+          fitBibleHeadingToSize(bibleHeading, high);
+          let singleLineSize = high;
+          if (!fits()) {
+            singleLineSize = 0;
+            let low = Math.max(8, high * 0.22);
+            let hi = high;
+            for (let attempt = 0; attempt < 14; attempt += 1) {
+              const candidate = (low + hi) / 2;
+              text.style.fontSize = `${candidate}px`;
+              if (fits()) {
+                singleLineSize = candidate;
+                low = candidate;
+              } else {
+                hi = candidate;
+              }
+            }
+          }
+          if (singleLineSize >= wrappedSize * 0.6) {
+            text.style.fontSize = `${singleLineSize}px`;
+            fitBibleHeadingToSize(bibleHeading, singleLineSize);
+          } else {
+            text.style.removeProperty("white-space");
+            text.style.fontSize = `${wrappedSize}px`;
+            fitBibleHeadingToSize(bibleHeading, wrappedSize);
+          }
+        }
+      }
+      if (!bibleFits && bibleHeading) {
+        let low = Math.max(8, high * 0.08);
+        let hi = Math.max(8, high * 0.22);
+        let best = low;
+        text.style.whiteSpace = "normal";
+        for (let attempt = 0; attempt < 10; attempt += 1) {
+          const candidate = (low + hi) / 2;
+          text.style.fontSize = `${candidate}px`;
+          fitBibleHeadingToSize(bibleHeading, candidate);
+          if (fits()) {
+            best = candidate;
+            low = candidate;
+          } else {
+            hi = candidate;
+          }
+        }
+        text.style.fontSize = `${best}px`;
+        fitBibleHeadingToSize(bibleHeading, best);
+      }
     };
 
     const fitAll = () => {
@@ -305,7 +363,105 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
   </div>;
 }
 
-function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition }: {
+type ProjectionTransition = ProjectionState["projectionTransition"];
+
+type StageLayer = {
+  key: number;
+  state: ProjectionState;
+  slideKey: string;
+  groupKey: string;
+  position: number | null;
+  phase: "static" | "incoming" | "outgoing";
+  direction: 1 | -1;
+  transition: ProjectionTransition;
+};
+
+const PROJECTION_TRANSITION_MS = 360;
+
+function projectionSlideKeys(state: ProjectionState) {
+  const live = state.mode === "CONTENT";
+  if (!live) {
+    const notice = state.standbyMode === "notice" ? `${state.standbyNoticeId ?? ""}:${state.standbyNoticePosition}` : "wallpaper";
+    return { slideKey: `standby:${state.standbyMode}:${notice}`, groupKey: `standby:${state.standbyNoticeId ?? ""}`, position: state.standbyNoticePosition };
+  }
+  if (state.contentType === "bible") {
+    return {
+      slideKey: `bible:${state.bibleBookId}:${state.bibleChapter}:${state.bibleVerseNumbers.join(",")}:${state.text}`,
+      groupKey: `bible:${state.bibleBookId}:${state.bibleChapter}`,
+      position: state.bibleStartVerse,
+    };
+  }
+  if (state.contentType === "personal") {
+    return { slideKey: `personal:${state.personalPresentationId}:${state.slidePosition}`, groupKey: `personal:${state.personalPresentationId}`, position: state.slidePosition };
+  }
+  if (state.contentType === "song") {
+    return {
+      slideKey: `song:${state.songId}:${state.songMode}:${state.slidePosition}:${state.illustratedImageUrl ?? ""}:${state.text}`,
+      groupKey: `song:${state.songId}:${state.songMode}`,
+      position: state.slidePosition,
+    };
+  }
+  return { slideKey: `live:${state.text}`, groupKey: "live", position: state.slidePosition };
+}
+
+function ProjectionStage({ state }: { state: ProjectionState }) {
+  const counterRef = useRef(0);
+  const timerRef = useRef<number | null>(null);
+  const [layers, setLayers] = useState<StageLayer[]>(() => [{
+    key: 0, state, ...projectionSlideKeys(state), phase: "static", direction: 1, transition: "none",
+  }]);
+
+  useLayoutEffect(() => {
+    const keys = projectionSlideKeys(state);
+    setLayers((current) => {
+      const top = [...current].reverse().find((layer) => layer.phase !== "outgoing") ?? current[current.length - 1];
+      if (top.slideKey === keys.slideKey) {
+        return current.map((layer) => layer === top ? { ...layer, state } : layer);
+      }
+      const transition = state.projectionTransition ?? "push";
+      counterRef.current += 1;
+      const direction: 1 | -1 = top.groupKey === keys.groupKey && top.position !== null && keys.position !== null && keys.position < top.position ? -1 : 1;
+      const incoming: StageLayer = { key: counterRef.current, state, ...keys, phase: transition === "none" ? "static" : "incoming", direction, transition };
+      if (transition === "none") return [incoming];
+      const outgoing: StageLayer = { ...top, phase: "outgoing", direction, transition };
+      return [outgoing, incoming];
+    });
+  }, [state]);
+
+  const animatingKey = layers.find((layer) => layer.phase === "incoming")?.key ?? null;
+  useEffect(() => {
+    if (animatingKey === null) return;
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      setLayers((current) => current
+        .filter((layer) => layer.phase !== "outgoing" && (layer.phase !== "incoming" || layer.key === animatingKey))
+        .map((layer) => layer.phase === "incoming" ? { ...layer, phase: "static" as const } : layer));
+    }, PROJECTION_TRANSITION_MS + 60);
+  }, [animatingKey]);
+
+  useEffect(() => () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current); }, []);
+
+  return <div className="projection-stage">
+    {layers.map((layer) => <div
+      key={layer.key}
+      className={`projection-stage-layer${layer.phase === "static" ? "" : ` is-${layer.phase} transition-${layer.transition}${layer.direction === -1 ? " from-previous" : ""}`}`}
+      aria-hidden={layer.phase === "outgoing" ? true : undefined}
+    >
+      <ProjectionCanvas state={layer.state} />
+    </div>)}
+  </div>;
+}
+
+const PROJECTION_TRANSITIONS: Array<{ id: ProjectionTransition; title: string; description: string }> = [
+  { id: "push", title: "Deslizar (Empurrar)", description: "O slide novo empurra o anterior para o lado, como no PowerPoint." },
+  { id: "fade", title: "Dissolver (Fade)", description: "O slide novo surge suavemente sobre o anterior." },
+  { id: "zoom", title: "Zoom suave", description: "O slide novo entra com um leve zoom e aparece aos poucos." },
+  { id: "wipe", title: "Cortina (Revelar)", description: "O slide novo é revelado como uma cortina abrindo." },
+  { id: "none", title: "Nenhuma", description: "Troca direta, sem efeito." },
+];
+
+function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition, onSelectTransition }: {
   state: ProjectionState;
   notices: StandbyNoticeItem[];
   onSelectTheme: (source: ProjectionState["slideBackgroundSource"]) => void;
@@ -313,6 +469,7 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onCho
   onChooseNotice: () => void;
   onSetStandbyMode: (mode: ProjectionState["standbyMode"]) => void;
   onSetNoticePosition: (position: number, count: number) => void;
+  onSelectTransition: (transition: ProjectionTransition) => void;
 }) {
   const [noticePosition, setNoticePosition] = useState(state.standbyNoticePosition);
   const [noticeCount, setNoticeCount] = useState(state.standbyNoticeSlideCount);
@@ -339,6 +496,12 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onCho
         <span className={`template-background-sample${theme.source === "church" ? " church-sample" : ` slide-theme-${theme.source}`}`}><b className="template-sample-label">{theme.source === "church" ? "PADRÃO ICM" : "AZUL"}</b>{state.brandWatermarkDataUrl && <img className="background-option-watermark" src={state.brandWatermarkDataUrl} alt="" />}</span>
         <span className="theme-gallery-card-label">{theme.title}</span>{state.slideBackgroundSource === theme.source && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
       </button>)}</div>
+    </section>
+    <section className="templates-section transition-template-section"><div className="templates-section-title"><div><h3>Transição entre slides</h3><p>Efeito visual na tela de projeção ao trocar louvores, versículos, slides ilustrados e avisos. Trocas rápidas sempre mostram o último slide escolhido.</p></div><span className="template-current">Ativo: {PROJECTION_TRANSITIONS.find((item) => item.id === (state.projectionTransition ?? "push"))?.title}</span></div>
+      <div className="transition-choice-grid">{PROJECTION_TRANSITIONS.map((item) => { const selected = (state.projectionTransition ?? "push") === item.id; return <button key={item.id} className={`transition-choice${selected ? " selected" : ""}`} onClick={() => onSelectTransition(item.id)} title={`Usar transição ${item.title}`}>
+        <span className={`transition-choice-sample sample-${item.id}`} aria-hidden="true" />
+        <strong>{item.title}</strong><small>{item.description}</small>{selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
+      </button>; })}</div>
     </section>
     <section className="templates-section standby-template-section"><div className="templates-section-title"><div><h3>Template da tela de espera</h3><p>Use a página inicial do desktop como Padrão, clique em um aviso da biblioteca abaixo ou salve um novo arquivo (PNG, JPG, PDF ou PPTX).</p></div><button className="personal-select-button" onClick={onChooseNotice}>Novo aviso (PNG/JPG/PDF/PPTX)</button></div>
       <div className="template-choice-row">
@@ -463,7 +626,7 @@ export function App() {
     songTitle: null, songMode: "text", illustratedImageUrl: null, slidePosition: null, slideCount: null, bibleBookId: null,
     bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
     personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null, backgroundDataUrl: null,
-    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
+    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push",
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -1121,6 +1284,14 @@ export function App() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível salvar o slide de espera."); }
   }
 
+  async function selectProjectionTransition(transition: ProjectionTransition) {
+    try {
+      setState(await window.projectionApp.setProjectionTransition(transition));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível alterar a transição dos slides.");
+    }
+  }
+
   async function selectProjectionFont(font: ProjectionState["projectionFont"]) {
     try {
       setState(await window.projectionApp.setProjectionFont(font));
@@ -1133,7 +1304,7 @@ export function App() {
   if (projectionView) {
     return (
       <main className="projection-screen">
-        <ProjectionCanvas state={state} />
+        <ProjectionStage state={state} />
       </main>
     );
   }
@@ -1524,6 +1695,7 @@ export function App() {
             onChooseNotice={() => void chooseStandbyNotice()}
             onSetStandbyMode={(mode) => { void selectStandbyMode(mode); }}
             onSetNoticePosition={(position, count) => { void setNoticePosition(position, count); }}
+            onSelectTransition={(transition) => { void selectProjectionTransition(transition); }}
           />}
           {error && <p className="error-banner">{error}</p>}
         </section>
