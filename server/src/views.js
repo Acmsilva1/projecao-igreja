@@ -4,8 +4,9 @@ export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 }
 
+// Mantido por compatibilidade: hoje todos os louvores mostram o número (os infantis usam "CIAS - ").
 function isGroupSong(title) {
-  return /^GL\s*-\s*/i.test(title);
+  return false;
 }
 
 const styles = `
@@ -35,7 +36,7 @@ th{color:#858b9c;font-size:11px;letter-spacing:.1em}.num{width:60px;color:#aaa5f
 function layout(title, body, { authenticated = false, version = null, section = "songs" } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · Projeção Igreja</title><style>${styles}</style></head><body>
-${authenticated ? `<header><div class="row"><strong>PROJEÇÃO IGREJA · PAINEL</strong><nav><a href="/admin" class="${section === "songs" ? "active" : ""}">Louvores</a><a href="/admin/illustrated" class="${section === "illustrated" ? "active" : ""}">Ilustrados</a><a href="/admin/notices" class="${section === "notices" ? "active" : ""}">Avisos</a></nav></div><div class="row">${version !== null ? `<span class="muted">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
+${authenticated ? `<header><div class="row"><strong>PROJEÇÃO IGREJA · PAINEL</strong><nav><a href="/admin" class="${section === "songs" ? "active" : ""}">Louvores</a><a href="/admin/illustrated" class="${section === "illustrated" ? "active" : ""}">Ilustrados</a><a href="/admin/notices" class="${section === "notices" ? "active" : ""}">Avisos</a></nav></div><div class="row">${version !== null ? `<span class="muted" id="header-version">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
 <main>${body}</main></body></html>`;
 }
 
@@ -179,4 +180,151 @@ ${song.slides.length ? `<form method="post" action="/admin/illustrated/${song.nu
 </div>
 </div>
 ${song.slides.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">${thumbs}</div>` : `<p class="muted">Este louvor ainda não possui slides ilustrados.</p>`}`, { authenticated: true, version, section: "illustrated" });
+}
+
+const homeStyles = `
+.home-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin:22px 0}
+.big-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:190px;border-radius:18px;border:1px solid #7770ec;background:linear-gradient(160deg,#4b45c6,#2f2b86);color:#fff;font-size:28px;font-weight:700;cursor:pointer;box-shadow:0 10px 30px #0006;transition:transform .12s ease,filter .12s ease}
+.big-btn.alt{border-color:#2f9d78;background:linear-gradient(160deg,#237a5c,#15503c)}
+.big-btn:hover{transform:translateY(-2px);filter:brightness(1.1)}
+.big-btn .big-icon{font-size:46px;line-height:1}
+.big-btn small{font-size:14px;font-weight:400;color:#dfe1f5;opacity:.85}
+.flash[hidden]{display:none}
+.overlay{position:fixed;inset:0;background:#05070ccc;display:flex;align-items:center;justify-content:center;padding:18px;z-index:50;overflow:auto}
+.overlay[hidden]{display:none}
+.overlay.preview-overlay{z-index:80;background:#020308e6}
+body.modal-open{overflow:hidden}
+.modal{width:min(980px,100%);max-height:calc(100vh - 36px);display:flex;flex-direction:column;background:#141822;border:1px solid #2c3142;border-radius:14px;box-shadow:0 20px 60px #000a}
+.modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border-bottom:1px solid #262a36}
+.modal-head h2{margin:0;font-size:20px}
+.modal-body{padding:16px 18px;overflow:auto}
+.modal-foot{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 18px;border-top:1px solid #262a36;background:#12151d;border-radius:0 0 14px 14px}
+.modal-foot .spacer{flex:1}
+.close-x{background:transparent;border-color:transparent;color:#b8bdd0;font-size:22px;padding:2px 10px}
+button.preview-btn{background:#1f5fa8;border-color:#2f78c9}
+.editor-top{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:end}
+.editor-top label{margin-bottom:8px}
+.cias-toggle{display:flex;align-items:center;gap:8px;color:#c5c2ff;font-size:14px;margin:0 0 14px;cursor:pointer}
+.cias-toggle input{width:18px;height:18px;accent-color:#7770ec}
+.chips-bar{position:sticky;top:-16px;z-index:5;background:#141822;border:1px solid #262a36;border-radius:10px;padding:8px 10px;margin:6px 0 12px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.chip-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip-group .chip-title{font-size:11px;letter-spacing:.08em;color:#858b9c;text-transform:uppercase;margin-right:2px}
+.chip{padding:5px 10px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;background:#1b1e28}
+.chip.voice{border:1px solid #2f7a5a;color:#68df99}
+.chip.voice:hover{background:#1d3a2e}
+.chip.repeat,.chip.block{border:1px solid #8a6a12;color:#ffbb00}
+.chip.repeat:hover,.chip.block:hover{background:#3a3116}
+.chips-hint{flex-basis:100%;font-size:12px;color:#858b9c}
+.stanza{border:1px solid #2c3142;border-radius:10px;padding:10px;margin-bottom:10px;background:#11141c;transition:border-color .12s,box-shadow .12s}
+.stanza.is-active{border-color:#7770ec;box-shadow:0 0 0 2px #7770ec44}
+.stanza-head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.stanza-label{font-weight:700;color:#c5c2ff;font-size:14px}
+.stanza-tools{display:flex;gap:6px;flex-wrap:wrap}
+.icon-btn{padding:4px 9px;font-size:13px;background:#1b1e28;border-color:#393e4c;color:#d2d3de}
+.icon-btn:disabled{opacity:.4;cursor:not-allowed}
+textarea.stanza-text{min-height:96px;resize:vertical;font-family:Consolas,monospace;font-size:15px;line-height:1.45;background:#171a24}
+.stanza-actions{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.paste-panel{border:1px dashed #393e4c;border-radius:10px;padding:10px;margin-bottom:10px}
+.paste-panel textarea{min-height:150px}
+.search-results{display:grid;gap:6px;margin-top:10px}
+.result{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#171a24;border:1px solid #2c3142;color:#e9eaf1;padding:10px 12px}
+.result:hover,.result:focus{border-color:#7770ec;background:#1d2130;outline:none}
+.result-num{min-width:52px;color:#aaa5ff;font-variant-numeric:tabular-nums;font-weight:700}
+.result-title{flex:1}
+.result-badge{color:#9ee0c0;font-size:12px}
+.result-count{color:#858b9c;font-size:12px}
+input.search-big{font-size:18px;padding:14px}
+.preview-modal{width:min(1100px,96vw);display:flex;flex-direction:column;gap:12px}
+.preview-stage{position:relative;width:100%;aspect-ratio:16/9;container-type:size;display:flex;flex-direction:column;padding:5% 4%;box-sizing:border-box;overflow:hidden;border-radius:10px;border:1px solid #1d3f6e;background-color:#062c61;background-image:radial-gradient(ellipse at 50% 110%,#147fc055,transparent 48%),linear-gradient(120deg,#031c49 0%,#064f87 50%,#052959 100%);color:#fff;font-family:"Segoe UI",system-ui,sans-serif}
+.preview-title-strip{width:calc(100% + 8%);min-height:12.5%;flex:0 0 12.5%;display:grid;grid-template-columns:11% minmax(0,1fr) 11%;align-items:center;margin:-5% -4% 2%;padding:0 1.5%;box-sizing:border-box;background:linear-gradient(180deg,#a21c20,#720c12);color:#fff;box-shadow:0 2px 10px #0005;text-align:center}
+.preview-title-strip>span{color:#ffe5e5;font:700 clamp(7px,2.4cqh,36px)/1 "Segoe UI",sans-serif;text-align:left}
+.preview-title-strip>strong{grid-column:2;min-width:0;color:#fff;font:800 clamp(11px,5.75cqh,125px)/1.12 "Segoe UI",sans-serif;letter-spacing:.025em;text-shadow:0 1px 4px #0008;white-space:nowrap;overflow:hidden}
+.preview-text{width:100%;max-width:96%;min-height:0;flex:1;display:grid;place-items:center;align-self:center;overflow:hidden;margin:0;color:#fff;white-space:pre-wrap;font-weight:600;font-size:7.5cqh;line-height:1.2;text-align:center;text-shadow:0 2px 18px #001a2c}
+.song-text-lines.is-chorus{color:#ffe36a}
+.song-final-label,.projected-song-final-label{color:#ffe36a}
+.song-repeat-marker{color:#ffbb00;font-weight:800}
+.song-parenthetical-highlight{color:#ffad55}
+.song-voice-marker{color:#68df99;font-weight:700}
+.projected-song-marker{color:#ffbb00;font-weight:800}
+.projected-instrument-note{display:inline-block;margin:0 .45em;color:#ffd34a;font-size:.68em;opacity:.72;vertical-align:.12em}
+.song-end-marker{width:100%;flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:1cqh;margin-top:auto;padding:1cqh 0 1.2cqh;color:#ffbb00;font-size:clamp(9px,2.5cqh,56px);font-weight:800;line-height:1;text-shadow:0 2px 12px #001a2c}
+.song-end-marker[hidden]{display:none}
+.song-end-marker>span{margin-right:1.5%}
+.song-end-rule{width:100%;border-top:2px dotted #ffe36aa6}
+.preview-controls{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap}
+.preview-controls .indicator{min-width:150px;text-align:center;color:#d2d3de}
+@media (max-width:640px){.home-actions{grid-template-columns:1fr}.editor-top{grid-template-columns:1fr}.big-btn{min-height:140px;font-size:24px}}
+`;
+
+const CHIP_GROUPS = [
+  { title: "Vozes", cls: "voice", kind: "inline", items: [["(T)", "Todos"], ["(H)", "Homens"], ["(M)", "Mulheres"], ["(S)", "Servas / soprano"], ["(V)", "Varões"], ["(SERVAS)", "Servas"], ["(VARÕES)", "Varões"]] },
+  { title: "Repetições", cls: "repeat", kind: "inline", items: [["(2X)", "Repetir 2 vezes"], ["(3X)", "Repetir 3 vezes"], ["(2X NO FINAL)", "Repetir 2 vezes no final"], ["(2X NO INÍCIO)", "Repetir 2 vezes no início"]] },
+  { title: "Blocos", cls: "block", kind: "block", items: [["CORO", "Marca a linha de coro (amarela)"], ["CORO (2X)", "Coro repetido 2 vezes"], ["INSTRUMENTOS", "Parte instrumental (ganha ♪)"], ["FINAL:", "Indicação de final"]] },
+];
+
+function chipsBar() {
+  const groups = CHIP_GROUPS.map((group) => {
+    const chips = group.items.map(([marker, tip]) =>
+      '<button type="button" class="chip ' + group.cls + '" data-marker="' + escapeHtml(marker) + '" data-kind="' + group.kind + '" title="' + escapeHtml(tip + " — insere onde o cursor está parado") + '">' + escapeHtml(marker) + "</button>",
+    ).join("");
+    return '<div class="chip-group"><span class="chip-title">' + group.title + "</span>" + chips + "</div>";
+  }).join("");
+  return '<div class="chips-bar" data-chips>' + groups + '<span class="chips-hint">Clique num item para inserir exatamente onde o cursor está parado na estrofe ativa (destacada).</span></div>';
+}
+
+function editorMarkup(id) {
+  return '<div class="editor" id="editor-' + id + '">' +
+    '<div class="flash" data-flash hidden></div>' +
+    '<div class="editor-top">' +
+    '<label>Número<input data-field="number" inputmode="numeric" maxlength="4" autocomplete="off"></label>' +
+    '<label>Título<input data-field="title" maxlength="200" autocomplete="off" placeholder="Ex.: TEU POVO CLAMA"></label>' +
+    "</div>" +
+    '<label class="cias-toggle"><input type="checkbox" data-field="cias"> Infantil (<code>CIAS - </code>) — coloca o prefixo no título; na projeção o número fica oculto</label>' +
+    chipsBar() +
+    '<div class="stanzas" data-stanzas></div>' +
+    '<div class="stanza-actions"><button type="button" class="secondary" data-act="add-stanza">+ Adicionar estrofe</button>' +
+    '<button type="button" class="secondary" data-act="paste-toggle">Colar letra inteira e dividir</button></div>' +
+    '<div class="paste-panel" data-paste-panel hidden><label>Cole a letra inteira. Separe as estrofes com uma linha em branco (ou uma linha com <code>---</code>).</label>' +
+    '<textarea data-paste-text spellcheck="false"></textarea>' +
+    '<div class="row" style="margin-top:8px"><button type="button" data-act="paste-apply">Dividir em estrofes</button><button type="button" class="secondary" data-act="paste-cancel">Cancelar</button></div></div>' +
+    "</div>";
+}
+
+export function songHomePage({ notice = "", version, total = null, nextNumber = null }) {
+  const body = '<h1>Central de louvores</h1>' +
+    '<div class="flash notice" id="home-flash"' + (notice ? "" : " hidden") + ">" + escapeHtml(notice) + "</div>" +
+    '<p class="muted" id="home-summary">' + (total !== null ? total + " louvores cadastrados · " : "") + (nextNumber !== null ? "próximo número livre: " + nextNumber + " · " : "") + "versão dos dados: " + escapeHtml(version) + "</p>" +
+    '<div class="home-actions">' +
+    '<button type="button" class="big-btn" id="btn-add"><span class="big-icon">＋</span>Adicionar letra<small>Novo louvor com estrofes separadas</small></button>' +
+    '<button type="button" class="big-btn alt" id="btn-edit"><span class="big-icon">✎</span>Editar letra<small>Buscar por número ou título e editar</small></button>' +
+    "</div>" +
+    '<noscript><p class="error">Ative o JavaScript para usar a central de louvores.</p></noscript>' +
+    '<div class="overlay" id="overlay-add" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="add-heading">' +
+    '<div class="modal-head"><h2 id="add-heading">Adicionar letra</h2><button type="button" class="close-x" data-close-add aria-label="Fechar">×</button></div>' +
+    '<div class="modal-body">' + editorMarkup("add") + "</div>" +
+    '<div class="modal-foot"><button type="button" class="preview-btn" data-act="preview">👁 Visualizar prévia</button><span class="spacer"></span>' +
+    '<button type="button" class="secondary" data-close-add>Cancelar</button><button type="button" data-act="save">Salvar louvor</button></div>' +
+    "</div></div>" +
+    '<div class="overlay" id="overlay-edit" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-modal-heading">' +
+    '<div class="modal-head"><h2 id="edit-modal-heading">Editar letra</h2><button type="button" class="close-x" data-close-edit aria-label="Fechar">×</button></div>' +
+    '<div class="modal-body">' +
+    '<div id="edit-search-panel"><label>Buscar por número ou título<input class="search-big" id="edit-search" autocomplete="off" placeholder="Ex.: 847 ou teu povo"></label>' +
+    '<p class="muted" id="edit-search-status"></p><div class="search-results" id="edit-results"></div></div>' +
+    '<div id="edit-editor-panel" hidden><p class="muted" id="edit-heading" style="margin-top:0"></p>' + editorMarkup("edit") + "</div>" +
+    "</div>" +
+    '<div class="modal-foot"><button type="button" class="preview-btn" data-act="preview">👁 Visualizar prévia</button><span class="spacer"></span>' +
+    '<button type="button" class="danger" id="edit-delete">Excluir louvor</button><button type="button" class="secondary" id="edit-switch">Trocar louvor</button>' +
+    '<button type="button" class="secondary" data-close-edit>Fechar</button><button type="button" data-act="save">Salvar alterações</button></div>' +
+    "</div></div>" +
+    '<div class="overlay preview-overlay" id="overlay-preview" hidden><div class="preview-modal" role="dialog" aria-modal="true" aria-label="Prévia da projeção">' +
+    '<div class="preview-stage" id="preview-stage">' +
+    '<div class="preview-title-strip"><span>LOUVOR</span><strong id="preview-title"></strong></div>' +
+    '<p class="preview-text" id="preview-body"></p>' +
+    '<div class="song-end-marker" id="preview-end" aria-label="Fim do louvor"><span>Fim</span><div class="song-end-rule"></div></div>' +
+    "</div>" +
+    '<div class="preview-controls"><button type="button" class="secondary" id="preview-prev">← Anterior</button><span class="indicator" id="preview-indicator"></span>' +
+    '<button type="button" class="secondary" id="preview-next">Próxima →</button><button type="button" id="preview-close">Fechar prévia (Esc)</button></div>' +
+    "</div></div>" +
+    '<script src="/admin/assets/songs.js" defer><\/script>';
+  return layout("Louvores", "<style>" + homeStyles + "</style>" + body, { authenticated: true, version, section: "songs" });
 }

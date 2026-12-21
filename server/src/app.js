@@ -8,6 +8,7 @@ import * as notices from "./repositories/notices.js";
 import * as songs from "./repositories/songs.js";
 import { serveStatic } from "./static.js";
 import * as views from "./views.js";
+import { ADMIN_SONGS_JS } from "./admin-songs.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
@@ -16,7 +17,7 @@ const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "same-origin",
   "X-Frame-Options": "DENY",
-  "Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
 };
 
 class HttpError extends Error {
@@ -325,8 +326,22 @@ export function createApp({ config, db, snapshots }) {
       return adminIllustratedRoutes(req, res, url, method, version);
     }
     if (path === "/admin" && method === "GET") {
+      return sendHtml(res, 200, views.songHomePage({
+        notice: url.searchParams.get("ok") ?? "",
+        version,
+        total: songs.countSongs(db),
+        nextNumber: songs.nextSongNumber(db),
+      }));
+    }
+    if (path === "/admin/lista" && method === "GET") {
       const query = url.searchParams.get("q") ?? "";
       return sendHtml(res, 200, views.songListPage({ songs: songs.listSongs(db, query), query, notice: url.searchParams.get("ok") ?? "", version }));
+    }
+    if (path === "/admin/assets/songs.js" && method === "GET") {
+      return send(res, 200, ADMIN_SONGS_JS, { "Content-Type": "text/javascript; charset=utf-8" });
+    }
+    if (path === "/admin/api/songs" || path.startsWith("/admin/api/songs/")) {
+      return adminApiSongRoutes(req, res, url, method);
     }
     if (path === "/admin/songs/new" && method === "GET") {
       return sendHtml(res, 200, views.songFormPage({ mode: "create", values: { number: "", title: "", stanzas: "" }, version }));
@@ -335,7 +350,7 @@ export function createApp({ config, db, snapshots }) {
       const form = await readForm(req);
       try {
         const result = songs.saveSong(db, null, songFromForm(form));
-        const label = /^GL\s*-\s*/i.test(result.song.title) ? result.song.title : `Louvor ${result.song.number}`;
+        const label = `Louvor ${result.song.number} · ${result.song.title}`;
         return redirect(res, `/admin?ok=${encodeURIComponent(`${label} criado. Versão dos dados: ${result.version}.`)}`);
       } catch (error) {
         if (!(error instanceof songs.ValidationError)) throw error;
@@ -368,7 +383,7 @@ export function createApp({ config, db, snapshots }) {
         const form = await readForm(req);
         try {
           const result = songs.saveSong(db, number, songFromForm(form));
-          const label = /^GL\s*-\s*/i.test(result.song.title) ? result.song.title : `Louvor ${result.song.number}`;
+          const label = `Louvor ${result.song.number} · ${result.song.title}`;
           return redirect(res, `/admin?ok=${encodeURIComponent(`${label} salvo. Versão dos dados: ${result.version}.`)}`);
         } catch (error) {
           if (!(error instanceof songs.ValidationError)) throw error;
@@ -376,6 +391,43 @@ export function createApp({ config, db, snapshots }) {
         }
       }
     }
+    throw new HttpError(405, "Método não permitido");
+  }
+
+  function songFromJson(body) {
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "JSON inválido");
+    const stanzas = typeof body.stanzas === "string" ? songs.parseStanzas(body.stanzas) : body.stanzas;
+    return { number: body.number ?? "", title: body.title ?? "", stanzas };
+  }
+
+  async function adminApiSongRoutes(req, res, url, method) {
+    const p = url.pathname;
+    if (p === "/admin/api/songs") {
+      if (method === "GET") {
+        return sendJson(res, 200, { songs: songs.searchSongs(db, url.searchParams.get("q") ?? ""), ...readVersion(db) });
+      }
+      if (method === "POST") {
+        const result = songs.saveSong(db, null, songFromJson(await readJson(req)));
+        return sendJson(res, 201, { ...result, song: songs.getSongDetails(db, result.song.number) });
+      }
+      throw new HttpError(405, "Método não permitido");
+    }
+    if (p === "/admin/api/songs/next-number" && method === "GET") {
+      return sendJson(res, 200, { nextNumber: songs.nextSongNumber(db), total: songs.countSongs(db), ...readVersion(db) });
+    }
+    const match = /^\/admin\/api\/songs\/(\d{1,4})$/.exec(p);
+    if (!match) throw new HttpError(404, "Louvor não encontrado");
+    const number = Number(match[1]);
+    if (method === "GET") {
+      const song = songs.getSongDetails(db, number);
+      if (!song) throw new HttpError(404, "Louvor não encontrado");
+      return sendJson(res, 200, { song, ...readVersion(db) });
+    }
+    if (method === "PUT") {
+      const result = songs.saveSong(db, number, songFromJson(await readJson(req)));
+      return sendJson(res, 200, { ...result, song: songs.getSongDetails(db, result.song.number) });
+    }
+    if (method === "DELETE") return sendJson(res, 200, songs.deleteSong(db, number));
     throw new HttpError(405, "Método não permitido");
   }
 
@@ -441,7 +493,10 @@ export function createApp({ config, db, snapshots }) {
     }
 
     if (path === "/admin" || path.startsWith("/admin/")) {
-      if (!auth.isAuthenticated(req)) return redirect(res, "/login");
+      if (!auth.isAuthenticated(req)) {
+        if (path.startsWith("/admin/api/")) return sendJson(res, 401, { error: "Não autenticado" });
+        return redirect(res, "/login");
+      }
       renewSession(req, res);
       return adminRoutes(req, res, url, method);
     }
@@ -462,7 +517,8 @@ export function createApp({ config, db, snapshots }) {
     else if (error instanceof songs.NotFoundError || error instanceof notices.NoticeNotFoundError || error instanceof illustrated.IllustratedNotFoundError) { status = 404; message = error.message; }
     else console.error("Erro ao processar", req.method, req.url, error);
     if (res.headersSent) return res.destroy();
-    if ((req.url ?? "").startsWith("/api/")) return sendJson(res, status, details ? { error: message, details } : { error: message });
+    const errorPath = req.url ?? "";
+    if (errorPath.startsWith("/api/") || errorPath.startsWith("/admin/api/")) return sendJson(res, status, details ? { error: message, details } : { error: message });
     return send(res, status, message, { "Content-Type": "text/plain; charset=utf-8" });
   }
 

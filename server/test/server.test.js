@@ -306,6 +306,119 @@ test("migração 0003, upload/remoção de slides ilustrados no /admin e streami
   assert.equal((await fetch(`${base}/media/illustrated/${slideRow.sha256}.webp`)).status, 404);
 });
 
+test("nova central /admin: tela inicial sem listão, script do editor e lista antiga em /admin/lista", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const home = await fetch(`${base}/admin`, { headers: { cookie } });
+  assert.equal(home.status, 200);
+  assert.match(home.headers.get("content-security-policy"), /script-src 'self'/);
+  assert.match(home.headers.get("content-security-policy"), /connect-src 'self'/);
+  const html = await home.text();
+  assert.match(html, /id="btn-add"[^>]*>.*Adicionar letra/);
+  assert.match(html, /id="btn-edit"[^>]*>.*Editar letra/);
+  assert.match(html, /id="overlay-preview" hidden/);
+  assert.match(html, /Visualizar prévia/);
+  assert.match(html, /src="\/admin\/assets\/songs\.js"/);
+  assert.doesNotMatch(html, /<table>/);
+  for (const marker of ["(T)", "(H)", "(M)", "(S)", "(V)", "(SERVAS)", "(VARÕES)", "(2X)", "(3X)", "(2X NO FINAL)", "(2X NO INÍCIO)", "CORO", "CORO (2X)", "INSTRUMENTOS", "FINAL:"]) {
+    assert.ok(html.includes('data-marker="' + marker + '"'), "chip " + marker + " presente");
+  }
+  const script = await fetch(`${base}/admin/assets/songs.js`, { headers: { cookie } });
+  assert.equal(script.status, 200);
+  assert.match(script.headers.get("content-type"), /javascript/);
+  assert.match(await script.text(), /preventDefault/);
+  const list = await fetch(`${base}/admin/lista`, { headers: { cookie } });
+  assert.equal(list.status, 200);
+  assert.match(await list.text(), /<table>/);
+});
+
+test("API JSON da central: auth 401, busca, próximo número, criar, editar, duplicado e excluir", async () => {
+  for (const [method, path] of [["GET", "/admin/api/songs?q=1"], ["GET", "/admin/api/songs/next-number"], ["GET", "/admin/api/songs/1"], ["POST", "/admin/api/songs"], ["PUT", "/admin/api/songs/1"], ["DELETE", "/admin/api/songs/1"]]) {
+    const response = await fetch(`${base}${path}`, { method, redirect: "manual" });
+    assert.equal(response.status, 401, `${method} ${path} sem sessão`);
+    assert.match(response.headers.get("content-type"), /application\/json/);
+    assert.equal((await response.json()).error, "Não autenticado");
+  }
+  const assetAnon = await fetch(`${base}/admin/assets/songs.js`, { redirect: "manual" });
+  assert.equal(assetAnon.status, 303);
+
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const jsonHeaders = { cookie, "Content-Type": "application/json", Origin: base };
+  const versionBefore = (await (await fetch(`${base}/api/sync/version`)).json()).version;
+
+  const next = await (await fetch(`${base}/admin/api/songs/next-number`, { headers: { cookie } })).json();
+  const maxNumber = db.prepare("SELECT max(number) AS m FROM songs").get().m;
+  assert.equal(next.nextNumber, maxNumber + 1);
+  assert.equal(next.total, db.prepare("SELECT count(*) AS c FROM songs").get().c);
+
+  const byNumber = await (await fetch(`${base}/admin/api/songs?q=828`, { headers: { cookie } })).json();
+  assert.equal(byNumber.songs[0].number, 828);
+  const byPrefix = await (await fetch(`${base}/admin/api/songs?q=82`, { headers: { cookie } })).json();
+  assert.ok(byPrefix.songs.some((song) => song.number === 828));
+  assert.ok(byPrefix.songs.every((song) => String(song.number).startsWith("82") || String(song.number).padStart(2, "0").startsWith("82")));
+  const byTitle = await (await fetch(`${base}/admin/api/songs?q=sangue`, { headers: { cookie } })).json();
+  assert.ok(byTitle.songs.some((song) => song.number === 1));
+  const xss = await (await fetch(`${base}/admin/api/songs?q=${encodeURIComponent('<script>')}`, { headers: { cookie } })).json();
+  assert.ok(Array.isArray(xss.songs));
+
+  const number = next.nextNumber;
+  const created = await fetch(`${base}/admin/api/songs`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({ number: String(number), title: "CIAS - TESTE DA CENTRAL", stanzas: ["Primeira (H) estrofe", "CORO\nSegunda (2X)"] }),
+  });
+  assert.equal(created.status, 201);
+  const createdBody = await created.json();
+  assert.equal(createdBody.song.number, number);
+  assert.deepEqual(createdBody.song.stanzas, ["Primeira (H) estrofe", "CORO\nSegunda (2X)"]);
+  assert.equal(createdBody.song.is_illustrated, false);
+  assert.equal(createdBody.version, versionBefore + 1);
+  assert.equal(db.prepare("SELECT count(*) AS c FROM songs_fts WHERE songs_fts MATCH 'central'").get().c, 1);
+
+  const duplicate = await fetch(`${base}/admin/api/songs`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({ number, title: "OUTRO", stanzas: ["x"] }),
+  });
+  assert.equal(duplicate.status, 400);
+  assert.match((await duplicate.json()).details.join(" "), /Já existe um louvor com o número/);
+
+  const invalid = await fetch(`${base}/admin/api/songs`, {
+    method: "POST", headers: jsonHeaders,
+    body: JSON.stringify({ number: "", title: "", stanzas: [] }),
+  });
+  assert.equal(invalid.status, 400);
+
+  const crossSite = await fetch(`${base}/admin/api/songs/${number}`, {
+    method: "DELETE", headers: { cookie, Origin: "https://malicioso.example" },
+  });
+  assert.equal(crossSite.status, 403);
+
+  const detail = await (await fetch(`${base}/admin/api/songs/${number}`, { headers: { cookie } })).json();
+  assert.equal(detail.song.title, "CIAS - TESTE DA CENTRAL");
+
+  // Ilustrações acompanham o louvor quando o número muda
+  const songId = db.prepare("SELECT id FROM songs WHERE number=?").get(number).id;
+  db.prepare("INSERT INTO song_illustrated_slides(song_id,position,sha256,size_bytes) VALUES(?,1,?,10)").run(songId, "a".repeat(64));
+  const updated = await fetch(`${base}/admin/api/songs/${number}`, {
+    method: "PUT", headers: jsonHeaders,
+    body: JSON.stringify({ number: number + 1, title: "TESTE EDITADO", stanzas: ["Única"] }),
+  });
+  assert.equal(updated.status, 200);
+  const updatedBody = await updated.json();
+  assert.equal(updatedBody.song.number, number + 1);
+  assert.equal(updatedBody.song.is_illustrated, true);
+  assert.equal((await fetch(`${base}/admin/api/songs/${number}`, { headers: { cookie } })).status, 404);
+  const conflict = await fetch(`${base}/admin/api/songs/${number + 1}`, {
+    method: "PUT", headers: jsonHeaders,
+    body: JSON.stringify({ number: 1, title: "CONFLITO", stanzas: ["x"] }),
+  });
+  assert.equal(conflict.status, 400);
+
+  const removed = await fetch(`${base}/admin/api/songs/${number + 1}`, { method: "DELETE", headers: { cookie, Origin: base } });
+  assert.equal(removed.status, 200);
+  assert.equal((await fetch(`${base}/admin/api/songs/${number + 1}`, { method: "DELETE", headers: { cookie, Origin: base } })).status, 404);
+  assert.equal((await fetch(`${base}/admin/api/songs/abc`, { headers: { cookie } })).status, 404);
+  assert.equal(db.prepare("SELECT count(*) AS c FROM songs_fts WHERE songs_fts MATCH 'central'").get().c, 0);
+});
+
 test("rate limit no login", async () => {
   for (let i = 0; i < 3; i += 1) assert.equal((await login("errada-errada")).status, 401);
   assert.equal((await login("errada-errada")).status, 429);

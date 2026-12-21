@@ -86,6 +86,74 @@ export function getSong(db, number) {
   return { number: song.number, title: song.title, stanzas: slides.map((slide) => slide.text) };
 }
 
+const ILLUSTRATED_EXISTS = "EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id)";
+
+export function nextSongNumber(db) {
+  const max = db.prepare("SELECT max(number) AS number FROM songs WHERE collection_id=?").get(collectionId(db)).number;
+  return max === null || max === undefined ? 1 : Math.min(Number(max) + 1, 9999);
+}
+
+export function countSongs(db) {
+  return db.prepare("SELECT count(*) AS c FROM songs").get().c;
+}
+
+// Mesma lógica de busca do app principal: número (exato ou prefixo), título normalizado
+// sem acentos por palavras e, se nada casar, FTS na letra.
+export function searchSongs(db, rawQuery = "", limit = 30) {
+  const query = normalize(String(rawQuery ?? "").trim()).slice(0, 120);
+  const columns = "s.id,s.number,s.title,count(sl.id) AS slide_count, " + ILLUSTRATED_EXISTS + " AS is_illustrated";
+  const map = (rows) => rows.map((row) => ({
+    number: row.number,
+    title: row.title,
+    slide_count: row.slide_count,
+    is_illustrated: Boolean(row.is_illustrated),
+  }));
+  if (!query) {
+    return map(db.prepare("SELECT " + columns + " FROM songs s LEFT JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT ?").all(limit));
+  }
+  if (/^\d+$/.test(query)) {
+    const exact = query.length <= 4 ? Number(query) : -1;
+    return map(db.prepare(
+      "SELECT " + columns + " FROM songs s LEFT JOIN song_slides sl ON sl.song_id=s.id" +
+      " WHERE CAST(s.number AS TEXT) LIKE ? OR printf('%02d', s.number) LIKE ?" +
+      " GROUP BY s.id ORDER BY CASE WHEN s.number = ? THEN 0 ELSE 1 END, s.number LIMIT ?",
+    ).all(query + "%", query + "%", exact, limit));
+  }
+  const tokens = query.match(/[\p{L}\p{N}]+/gu) ?? [];
+  const exactNumber = /^\d{1,4}$/.test(query) ? Number(query) : -1;
+  if (tokens.length) {
+    const conditions = tokens.map(() => "s.normalized_title LIKE ? ESCAPE '\\'").join(" AND ");
+    const rows = db.prepare(
+      "SELECT " + columns + " FROM songs s LEFT JOIN song_slides sl ON sl.song_id=s.id" +
+      " WHERE (" + conditions + ") OR s.number = ?" +
+      " GROUP BY s.id" +
+      " ORDER BY CASE WHEN s.number = ? THEN 0 WHEN s.normalized_title = ? THEN 1 WHEN s.normalized_title LIKE ? ESCAPE '\\' THEN 2 ELSE 3 END," +
+      " length(s.normalized_title), s.number LIMIT ?",
+    ).all(...tokens.map((t) => "%" + t.replace(/[\\%_]/g, "\\$&") + "%"), exactNumber, exactNumber, query, query + "%", limit);
+    if (rows.length) return map(rows);
+    const ftsQuery = tokens.map((t) => '"' + t.replaceAll('"', '""') + '"*').join(" AND ");
+    try {
+      return map(db.prepare(
+        "SELECT " + columns + " FROM songs s LEFT JOIN song_slides sl ON sl.song_id=s.id" +
+        " WHERE s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ?)" +
+        " GROUP BY s.id ORDER BY s.number LIMIT ?",
+      ).all(ftsQuery, limit));
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+export function getSongDetails(db, number) {
+  const song = getSong(db, number);
+  if (!song) return null;
+  const row = db.prepare(
+    "SELECT count(*) AS c FROM song_illustrated_slides WHERE song_id=(SELECT id FROM songs WHERE collection_id=? AND number=?)",
+  ).get(collectionId(db), number);
+  return { ...song, is_illustrated: row.c > 0, illustrated_count: row.c };
+}
+
 function removeSong(db, songId) {
   db.prepare("DELETE FROM songs_fts WHERE song_id=?").run(songId);
   db.prepare("DELETE FROM song_slides WHERE song_id=?").run(songId);
@@ -121,6 +189,7 @@ export function saveSong(db, originalNumber, input) {
       if (song.number > 9999) throw new ValidationError(["Não há mais números internos disponíveis para louvores GL."]);
     }
     const exists = (number) => Boolean(db.prepare("SELECT 1 FROM songs WHERE id=?").get(songIdFor(collection, number)));
+    let illustratedRows = [];
     if (originalNumber === null) {
       if (exists(song.number)) throw new ValidationError([`Já existe um louvor com o número ${song.number}.`]);
     } else {
@@ -128,9 +197,24 @@ export function saveSong(db, originalNumber, input) {
       if (song.number !== originalNumber && exists(song.number)) {
         throw new ValidationError([`Já existe um louvor com o número ${song.number}.`]);
       }
-      removeSong(db, songIdFor(collection, originalNumber));
+      const oldId = songIdFor(collection, originalNumber);
+      // Guarda os slides ilustrados antes de recriar o louvor (o id muda se o número mudar;
+      // a FK tem ON DELETE CASCADE e apagaria as ilustrações).
+      illustratedRows = db.prepare(
+        "SELECT position,sha256,size_bytes,width,height FROM song_illustrated_slides WHERE song_id=? ORDER BY position",
+      ).all(oldId);
+      removeSong(db, oldId);
     }
     insertSong(db, collection, song);
+    if (illustratedRows.length) {
+      const newId = songIdFor(collection, song.number);
+      const insertIllustrated = db.prepare(
+        "INSERT INTO song_illustrated_slides(song_id,position,sha256,size_bytes,width,height) VALUES(?,?,?,?,?,?)",
+      );
+      for (const row of illustratedRows) {
+        insertIllustrated.run(newId, row.position, row.sha256, row.size_bytes, row.width, row.height);
+      }
+    }
     return { song, ...bumpVersion(db) };
   });
 }
