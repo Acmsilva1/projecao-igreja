@@ -31,12 +31,38 @@ th{color:#858b9c;font-size:11px;letter-spacing:.1em}.num{width:60px;color:#aaa5f
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;background:#232838;color:#c5c2ff;text-transform:uppercase}
 .excerpt{max-width:360px;white-space:pre-line;color:#c5c9d6;font-size:12px;line-height:1.4}
 .card{border:1px solid #262a36;border-radius:10px;padding:16px;background:#141822;margin-bottom:16px}
+/* ===== Modal de confirmação estilizado (todas as páginas do /admin) ===== */
+.confirm-overlay{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:#05070cd9;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);animation:confirm-fade .16s ease-out}
+.confirm-overlay[hidden]{display:none}
+.confirm-card{width:min(440px,100%);box-sizing:border-box;background:#161a25;border:1px solid #2c3142;border-radius:16px;padding:22px 22px 18px;box-shadow:0 24px 70px #000c;text-align:center;animation:confirm-pop .18s ease-out}
+.confirm-card.is-danger{border-color:#6e3340}
+.confirm-card.is-warning{border-color:#5a4f9e}
+.confirm-icon{width:52px;height:52px;margin:0 auto 12px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:24px;line-height:1}
+.confirm-card.is-danger .confirm-icon{background:#3a1d26;border:1px solid #8d4d59}
+.confirm-card.is-warning .confirm-icon{background:#2c2748;border:1px solid #7770ec}
+.confirm-title{margin:0 0 8px;font-size:20px;color:#f1f2f8}
+.confirm-message{margin:0 0 18px;color:#b8bdd0;font-size:15px;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.confirm-actions{display:flex;gap:10px;justify-content:center}
+.confirm-actions button{flex:1 1 0;min-height:44px;font-size:15px;font-weight:600}
+.confirm-actions button.warning{background:#c98a12;border-color:#e0a02a;color:#fff}
+.confirm-actions button.danger{background:#b23a4d;border-color:#d1506a}
+.confirm-actions button:focus-visible{outline:3px solid #aaa5ff;outline-offset:2px}
+@keyframes confirm-fade{from{opacity:0}to{opacity:1}}
+@keyframes confirm-pop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.confirm-overlay,.confirm-card{animation:none}}
+@media (max-width:640px){
+  .confirm-overlay{padding:12px}
+  .confirm-card{width:calc(100% - 24px);max-width:calc(100vw - 24px);padding:20px 16px 16px}
+  .confirm-title{font-size:19px}
+  .confirm-actions{flex-direction:column-reverse}
+  .confirm-actions button{min-height:48px;font-size:16px;width:100%}
+}
 `;
 
 function layout(title, body, { authenticated = false, version = null, section = "songs" } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${escapeHtml(title)} · Projeção Igreja</title><style>${styles}</style></head><body>
-${authenticated ? `<header><div class="row"><strong>PROJEÇÃO IGREJA · PAINEL</strong><nav><a href="/admin" class="${section === "songs" ? "active" : ""}">Louvores</a><a href="/admin/illustrated" class="${section === "illustrated" ? "active" : ""}">Ilustrados</a><a href="/admin/notices" class="${section === "notices" ? "active" : ""}">Avisos</a></nav></div><div class="row">${version !== null ? `<span class="muted" id="header-version">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
+${authenticated ? `<script src="/admin/assets/confirm.js" defer></script><header><div class="row"><strong>PROJEÇÃO IGREJA · PAINEL</strong><nav><a href="/admin" class="${section === "songs" ? "active" : ""}">Louvores</a><a href="/admin/illustrated" class="${section === "illustrated" ? "active" : ""}">Ilustrados</a><a href="/admin/notices" class="${section === "notices" ? "active" : ""}">Avisos</a></nav></div><div class="row">${version !== null ? `<span class="muted" id="header-version">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
 <main>${body}</main></body></html>`;
 }
 
@@ -449,7 +475,7 @@ export function illustratedListPage({ songs, query = "", notice = "", errors = [
       '<div class="media-meta"><span>' + song.slide_count + " slides</span><span>·</span><span>" + kb + " KB</span></div></div>" +
       '<div class="media-actions"><button type="button" class="secondary" data-view-ill>Ver slides</button>' +
       '<a class="button secondary" href="/admin/illustrated/' + Number(song.number) + '">Gerenciar</a>' +
-      '<form method="post" action="/admin/illustrated/' + Number(song.number) + '/delete" data-confirm="Remover as ilustrações do louvor ' + Number(song.number) + ' · ' + escapeHtml(song.title) + '?"><button class="secondary">Remover</button></form></div>' +
+      '<form method="post" action="/admin/illustrated/' + Number(song.number) + '/delete" data-confirm="As imagens ilustradas do louvor ' + Number(song.number) + ' · ' + escapeHtml(song.title) + ' serão removidas e somem do app na próxima sincronização." data-confirm-title="Remover ilustrados?" data-confirm-ok="Remover ilustrados" data-confirm-variant="danger"><button class="secondary">Remover</button></form></div>' +
       "</article>";
   }).join("");
   const body = panelStyles() +
@@ -497,7 +523,7 @@ export function illustratedManagePage({ song, notice = "", errors = [], version 
     '<div class="panel-top"><div><h1>' + escapeHtml(song.title) + "</h1>" +
     '<p class="muted panel-summary">Louvor ' + String(song.number).padStart(2, "0") + " · " + song.slides.length + " slides ilustrados · versão dos dados: " + escapeHtml(version) + "</p></div>" +
     '<div class="row"><button type="button" class="panel-action alt" id="btn-ill-replace">Substituir slides</button>' +
-    (song.slides.length ? '<form method="post" action="/admin/illustrated/' + Number(song.number) + '/delete" data-confirm="Remover todas as ilustrações do louvor ' + Number(song.number) + '?" style="margin:0"><button class="danger" style="min-height:52px">Remover ilustrações</button></form>' : "") +
+    (song.slides.length ? '<form method="post" action="/admin/illustrated/' + Number(song.number) + '/delete" data-confirm="Todos os slides ilustrados do louvor ' + Number(song.number) + ' · ' + escapeHtml(song.title) + ' serão removidos e somem do app na próxima sincronização." data-confirm-title="Remover ilustrados?" data-confirm-ok="Remover ilustrados" data-confirm-variant="danger" style="margin:0"><button class="danger" style="min-height:52px">Remover ilustrações</button></form>' : "") +
     "</div></div>" +
     (notice ? '<p class="notice">' + escapeHtml(notice) + "</p>" : "") +
     (errors.length ? '<div class="error">' + errors.map(escapeHtml).join("<br>") + "</div>" : "") +
@@ -550,7 +576,7 @@ export function noticeListPage({ notices, notice = "", version }) {
       '<div class="media-body"><div class="media-title"><span class="t">' + escapeHtml(item.title) + "</span></div>" +
       '<div class="media-meta"><span class="badge ' + (isImage ? "kind-image" : "kind-text") + '">' + (isImage ? "Imagem" : "Texto") + "</span><span>" + meta + "</span></div></div>" +
       '<div class="media-actions"><button type="button" class="secondary" data-view-notice>Visualizar</button>' +
-      '<form method="post" action="/admin/notices/' + id + '/delete" data-confirm="Excluir o aviso ' + escapeHtml(item.title) + '? Ele some do app na próxima sincronização."><button class="secondary">Excluir</button></form></div>' +
+      '<form method="post" action="/admin/notices/' + id + '/delete" data-confirm="O aviso ' + escapeHtml(item.title) + ' será excluído e some do app na próxima sincronização." data-confirm-title="Excluir aviso?" data-confirm-ok="Excluir aviso" data-confirm-variant="danger"><button class="secondary">Excluir</button></form></div>' +
       "</article>";
   }).join("");
   const body = panelStyles() +

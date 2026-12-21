@@ -294,6 +294,32 @@ test("celular: estrofes bloqueadas com botão Editar e tela dedicada de uma estr
   assert.match(js, /Estrofe vazia — toque em Editar/);
 });
 
+test("modal de confirmação estilizado em todas as páginas do /admin e nenhum diálogo nativo do navegador", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const confirmJs = await fetch(`${base}/admin/assets/confirm.js`, { headers: { cookie } });
+  assert.equal(confirmJs.status, 200);
+  assert.match(confirmJs.headers.get("content-type"), /javascript/);
+  assert.equal((await fetch(`${base}/admin/assets/confirm.js`, { redirect: "manual" })).status, 303);
+  const confirmSrc = await confirmJs.text();
+  assert.match(confirmSrc, /role="alertdialog"/);
+  assert.match(confirmSrc, /window\.adminConfirm = adminConfirm/);
+  let checked = 0;
+  for (const path of ["/admin", "/admin/lista", "/admin/illustrated", "/admin/illustrated/1", "/admin/notices", "/admin/notices/new", "/admin/songs/new"]) {
+    const response = await fetch(`${base}${path}`, { headers: { cookie } });
+    if (response.status !== 200) continue;
+    checked += 1;
+    const html = await response.text();
+    assert.match(html, /<script src="\/admin\/assets\/confirm\.js" defer>/, path);
+    assert.match(html, /\.confirm-overlay\{/, path);
+  }
+  assert.ok(checked >= 5, "páginas verificadas: " + checked);
+  const native = /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(|on(?:submit|click)\s*=\s*["']return\s+confirm/;
+  for (const file of ["views.js", "admin-songs.js", "admin-panel.js", "admin-confirm.js", "app.js"]) {
+    const source = fs.readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+    assert.doesNotMatch(source, native, file);
+  }
+});
+
 test("migração 0003, upload/remoção de slides ilustrados no /admin e streaming /media/illustrated com anti-path-traversal", async () => {
   const migrationSql = fs.readFileSync(path.resolve(import.meta.dirname, "..", "..", "migrations", "0003_song_illustrated_slides.sql"), "utf8");
   db.exec(migrationSql);

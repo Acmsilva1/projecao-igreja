@@ -10,6 +10,7 @@ import { serveStatic } from "./static.js";
 import * as views from "./views.js";
 import { ADMIN_SONGS_JS } from "./admin-songs.js";
 import { ADMIN_PANEL_JS } from "./admin-panel.js";
+import { ADMIN_CONFIRM_JS } from "./admin-confirm.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
@@ -337,6 +338,9 @@ export function createApp({ config, db, snapshots }) {
     if (path === "/admin/lista" && method === "GET") {
       const query = url.searchParams.get("q") ?? "";
       return sendHtml(res, 200, views.songListPage({ songs: songs.listSongs(db, query), query, notice: url.searchParams.get("ok") ?? "", version }));
+    }
+    if (path === "/admin/assets/confirm.js" && method === "GET") {
+      return send(res, 200, ADMIN_CONFIRM_JS, { "Content-Type": "text/javascript; charset=utf-8" });
     }
     if (path === "/admin/assets/panel.js" && method === "GET") {
       return send(res, 200, ADMIN_PANEL_JS, { "Content-Type": "text/javascript; charset=utf-8" });
