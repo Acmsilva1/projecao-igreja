@@ -522,9 +522,14 @@ export function App() {
     unsubscribe = window.projectionApp.onProjectionState(setState);
     if (projectionView) return () => unsubscribe();
     window.projectionApp.getSyncStatus().then(setSyncStatus).catch(() => undefined);
-    window.projectionApp.getIllustratedCacheStatus().then(setIllustratedStatus).catch(() => undefined);
+    // Defensivo: se a ponte do preload não expuser a API de ilustrados, a tela não pode ficar preta.
+    if (typeof window.projectionApp.getIllustratedCacheStatus === "function") {
+      window.projectionApp.getIllustratedCacheStatus().then(setIllustratedStatus).catch(() => undefined);
+    }
     const unsubscribeSync = window.projectionApp.onSyncStatus(setSyncStatus);
-    const unsubscribeIllustrated = window.projectionApp.onIllustratedStatus(setIllustratedStatus);
+    const unsubscribeIllustrated = typeof window.projectionApp.onIllustratedStatus === "function"
+      ? window.projectionApp.onIllustratedStatus(setIllustratedStatus)
+      : () => {};
     const unsubscribeData = window.projectionApp.onDataChanged(() => setDataRevision((value) => value + 1));
     return () => { unsubscribe(); unsubscribeSync(); unsubscribeIllustrated(); unsubscribeData(); };
   }, [projectionView]);

@@ -91,8 +91,16 @@ const api = {
   getBibleChapter: (bookId: string, chapter: number): Promise<BibleChapter> =>
     ipcRenderer.invoke("bible:getChapter", bookId, chapter),
   getProjectionState: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:getState"),
-  showSongSlide: (songId: string, slidePosition: number): Promise<ProjectionState> =>
-    ipcRenderer.invoke("projection:showSongSlide", songId, slidePosition),
+  showSongSlide: (songId: string, slidePosition: number, mode?: "text" | "illustrated"): Promise<ProjectionState> =>
+    ipcRenderer.invoke("projection:showSongSlide", songId, slidePosition, mode),
+  ensureSongIllustrated: (songId: string) => ipcRenderer.invoke("songs:ensureIllustrated", songId),
+  getIllustratedCacheStatus: () => ipcRenderer.invoke("illustrated:getStatus"),
+  syncIllustratedPack: () => ipcRenderer.invoke("illustrated:sync"),
+  onIllustratedStatus: (callback: (status: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: unknown) => callback(status);
+    ipcRenderer.on("illustrated:status", listener);
+    return () => ipcRenderer.removeListener("illustrated:status", listener);
+  },
   showBibleVerses: (bookId: string, chapter: number, verses: number[]): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, verses),
   choosePersonalPresentation: (): Promise<PersonalPresentation | null> => ipcRenderer.invoke("personal:choose"),
