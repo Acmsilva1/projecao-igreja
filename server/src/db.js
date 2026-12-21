@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { ensureNoticesTable } from "./repositories/notices.js";
+import { ensureIllustratedTable } from "./repositories/illustrated.js";
 
 export function transaction(db, work) {
   db.exec("BEGIN IMMEDIATE");
@@ -27,6 +28,7 @@ function seedDatabase(seedDbPath, dbPath) {
     seed.prepare("INSERT OR IGNORE INTO app_metadata(key,value) VALUES('data_version','1')").run();
     seed.prepare("INSERT OR IGNORE INTO app_metadata(key,value) VALUES('data_updated_at',?)").run(now);
     ensureNoticesTable(seed);
+    ensureIllustratedTable(seed);
   } finally {
     seed.close();
   }
@@ -42,6 +44,7 @@ export function openDatabase(config) {
   db.prepare("INSERT OR IGNORE INTO app_metadata(key,value) VALUES('data_version','1')").run();
   db.prepare("INSERT OR IGNORE INTO app_metadata(key,value) VALUES('data_updated_at',?)").run(new Date().toISOString());
   ensureNoticesTable(db);
+  ensureIllustratedTable(db);
   return { db, seeded };
 }
 

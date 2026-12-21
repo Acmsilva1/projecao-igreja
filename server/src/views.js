@@ -35,7 +35,7 @@ th{color:#858b9c;font-size:11px;letter-spacing:.1em}.num{width:60px;color:#aaa5f
 function layout(title, body, { authenticated = false, version = null, section = "songs" } = {}) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(title)} · Projeção Igreja</title><style>${styles}</style></head><body>
-${authenticated ? `<header><div class="row"><strong>PROJEÇÃO IGREJA · PAINEL</strong><nav><a href="/admin" class="${section === "songs" ? "active" : ""}">Louvores</a><a href="/admin/notices" class="${section === "notices" ? "active" : ""}">Avisos</a></nav></div><div class="row">${version !== null ? `<span class="muted">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
+${authenticated ? `<header><div class="row"><strong>PROJEÇÃO IGREJA · PAINEL</strong><nav><a href="/admin" class="${section === "songs" ? "active" : ""}">Louvores</a><a href="/admin/illustrated" class="${section === "illustrated" ? "active" : ""}">Ilustrados</a><a href="/admin/notices" class="${section === "notices" ? "active" : ""}">Avisos</a></nav></div><div class="row">${version !== null ? `<span class="muted">Versão dos dados: ${version}</span>` : ""}<form method="post" action="/logout"><button class="secondary">Sair</button></form></div></header>` : ""}
 <main>${body}</main></body></html>`;
 }
 
@@ -126,4 +126,57 @@ ${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</di
 
 export function stanzasToText(stanzas) {
   return stanzas.join(`\n${STANZA_SEPARATOR}\n`);
+}
+
+export function illustratedListPage({ songs, query = "", notice = "", errors = [], version }) {
+  const rows = songs.map((song) => {
+    const thumb = song.first_sha256
+      ? `<img class="thumb" src="/media/illustrated/${escapeHtml(song.first_sha256)}.webp" alt="${escapeHtml(song.title)}">`
+      : "";
+    const kb = Math.max(1, Math.round((song.total_bytes ?? 0) / 1024));
+    return `<tr>
+<td>${thumb}</td>
+<td class="num">${isGroupSong(song.title) ? "GL" : String(song.number).padStart(2, "0")}</td>
+<td><a href="/admin/illustrated/${song.number}"><strong>${escapeHtml(song.title)}</strong></a><div class="muted">${song.slide_count} slides · ${kb} KB</div></td>
+<td style="text-align:right"><div class="row" style="justify-content:flex-end"><a class="button secondary" href="/admin/illustrated/${song.number}">Gerenciar</a><form method="post" action="/admin/illustrated/${song.number}/delete"><button class="secondary">Remover</button></form></div></td>
+</tr>`;
+  }).join("");
+  return layout("Louvores ilustrados", `<div class="row" style="justify-content:space-between"><h1>Louvores ilustrados</h1></div>
+<p class="muted">As imagens ficam fora do SQLite e são sincronizadas de forma incremental por SHA-256 para o cache local do app.</p>
+${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
+${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</div>` : ""}
+<div class="card">
+<h2 style="margin-top:0;font-size:17px">Vincular ou substituir slides ilustrados</h2>
+<form method="post" action="/admin/illustrated" enctype="multipart/form-data">
+<div class="grid">
+<label>Número do louvor<input name="number" inputmode="numeric" required placeholder="Ex.: 828"></label>
+<label>Imagens dos slides na ordem (PNG, JPG ou WebP)<input type="file" name="images" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple required></label>
+</div>
+<button>Enviar slides ilustrados</button>
+</form>
+</div>
+<form method="get" action="/admin/illustrated" class="row" style="margin-bottom:14px"><input name="q" value="${escapeHtml(query)}" placeholder="Buscar louvor ilustrado por número ou título" style="flex:1"><button class="secondary">Buscar</button></form>
+<p class="muted">${songs.length} louvores ilustrados</p>
+<table><thead><tr><th>CAPA</th><th>Nº</th><th>LOUVOR</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="4" class="muted">Nenhum louvor ilustrado cadastrado ainda.</td></tr>`}</tbody></table>`, { authenticated: true, version, section: "illustrated" });
+}
+
+export function illustratedManagePage({ song, notice = "", errors = [], version }) {
+  const thumbs = song.slides.map((slide) => `<div class="card" style="padding:10px;margin:0">
+<div class="muted" style="margin-bottom:6px">Slide ${slide.position} · ${Math.max(1, Math.round(slide.size_bytes / 1024))} KB</div>
+<img src="/media/illustrated/${escapeHtml(slide.sha256)}.webp" alt="Slide ${slide.position}" style="width:100%;aspect-ratio:16/9;object-fit:contain;background:#000;border-radius:6px;display:block">
+</div>`).join("");
+  return layout(`Ilustrações · ${song.title}`, `<p><a href="/admin/illustrated">← Voltar aos ilustrados</a></p>
+<h1>${escapeHtml(song.title)}</h1>
+<p class="muted">${isGroupSong(song.title) ? "Grupo de Louvor" : `Louvor ${String(song.number).padStart(2, "0")}`} · ${song.slides.length} slides ilustrados</p>
+${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
+${errors.length ? `<div class="error">${errors.map(escapeHtml).join("<br>")}</div>` : ""}
+<div class="card">
+<h2 style="margin-top:0;font-size:17px">Substituir slides ilustrados</h2>
+<form method="post" action="/admin/illustrated/${song.number}" enctype="multipart/form-data">
+<label>Selecione todas as imagens na ordem de projeção (PNG, JPG ou WebP)<input type="file" name="images" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" multiple required></label>
+<div class="row"><button>Salvar novos slides</button></form>
+${song.slides.length ? `<form method="post" action="/admin/illustrated/${song.number}/delete"><button class="danger">Remover ilustrações</button></form>` : ""}
+</div>
+</div>
+${song.slides.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px">${thumbs}</div>` : `<p class="muted">Este louvor ainda não possui slides ilustrados.</p>`}`, { authenticated: true, version, section: "illustrated" });
 }

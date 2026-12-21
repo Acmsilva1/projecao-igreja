@@ -1,19 +1,22 @@
 FROM node:24-alpine
 
+RUN apk add --no-cache libwebp-tools
+
 ENV NODE_ENV=production \
     PORT=3000 \
     DATA_DIR=/data \
-    UPDATES_DIR=/updates
+    UPDATES_DIR=/updates \
+    ILLUSTRATED_MEDIA_DIR=/media/illustrated
 
 WORKDIR /app/server
 COPY server/package.json ./
 COPY server/src ./src
 COPY data/projecao.sqlite /app/data/projecao.sqlite
 
-RUN mkdir -p /data /updates && chown node:node /data /updates
+RUN mkdir -p /data /updates /media/illustrated && chown node:node /data /updates /media/illustrated
 
 USER node
-VOLUME ["/data", "/updates"]
+VOLUME ["/data", "/updates", "/media/illustrated"]
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

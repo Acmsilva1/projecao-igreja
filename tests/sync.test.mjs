@@ -130,6 +130,51 @@ test("avisos cadastrados no servidor sincronizam para o banco local preservando 
   assert.equal(JSON.parse(preservedSetting.value_json), "assets/fundo.png");
 });
 
+
+test("slides ilustrados sincronizam no snapshot preservando settings e cache local é incremental", async () => {
+  const { syncIllustratedCache, getIllustratedCacheStats } = require("../dist-electron/illustratedCache.js");
+  const login = await fetch(`${base}/api/auth/login`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PASSWORD }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const webpBytes = Buffer.from([
+    0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00,
+    0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
+    0x0e, 0x00, 0x00, 0x00, 0x30, 0x01, 0x00, 0x9d,
+    0x01, 0x2a, 0x01, 0x00, 0x01, 0x00, 0x00, 0x34,
+    0x25, 0xa4,
+  ]);
+  const form = new FormData();
+  form.append("number", "1");
+  form.append("images", new Blob([webpBytes], { type: "image/webp" }), "s1.webp");
+  const up = await fetch(`${base}/admin/illustrated`, { method: "POST", headers: { cookie }, body: form, redirect: "manual" });
+  assert.equal(up.status, 303);
+
+  await client.syncNow();
+  assert.equal(client.getStatus().state, "updated");
+  const syncedSlide = mainDb.prepare("SELECT sha256, size_bytes FROM song_illustrated_slides WHERE song_id='collection-2027:001' AND position=1").get();
+  assert.ok(syncedSlide?.sha256);
+  const preservedSetting = mainDb.prepare("SELECT value_json FROM settings WHERE key = 'projection_background'").get();
+  assert.equal(JSON.parse(preservedSetting.value_json), "assets/fundo.png");
+
+  // Incremental cache download
+  const cacheDir = path.join(tmpDir, "local", "illustrated-cache");
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const orphanPath = path.join(cacheDir, `${"f".repeat(64)}.webp`);
+  fs.writeFileSync(orphanPath, webpBytes);
+
+  const firstRun = await syncIllustratedCache({ getDb: () => mainDb, cacheDir, serverUrl: base, concurrency: 2 });
+  assert.equal(firstRun.totalFiles, 1);
+  assert.equal(firstRun.cachedFiles, 1);
+  assert.equal(firstRun.downloadedInRun, 1);
+  assert.equal(fs.existsSync(orphanPath), false, "órfão deve ser removido");
+
+  // Second run skips already cached file
+  const secondRun = await syncIllustratedCache({ getDb: () => mainDb, cacheDir, serverUrl: base, concurrency: 2 });
+  assert.equal(secondRun.downloadedInRun, 0);
+  assert.equal(getIllustratedCacheStats(mainDb, cacheDir).missingFiles, 0);
+});
+
 test("snapshot corrompido é descartado e o banco local continua", async () => {
   const fake = http.createServer((req, res) => {
     if (req.url === "/api/sync/version") return res.end(JSON.stringify({ version: 99 }));
@@ -147,7 +192,7 @@ test("snapshot corrompido é descartado e o banco local continua", async () => {
   fake.close();
   assert.equal(corruptClient.getStatus().state, "offline");
   assert.equal(corruptClient.getStatus().lastSyncAt, lastSyncAt);
-  assert.equal(readDataVersion(mainDb), remoteVersion + 2);
+  assert.equal(readDataVersion(mainDb), remoteVersion + 3);
   assert.equal(fs.existsSync(`${localPath}.download.tmp`), false);
 });
 

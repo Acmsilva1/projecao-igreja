@@ -127,13 +127,14 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
 }
 
 function ProjectionCanvas({ state }: { state: ProjectionState }) {
-  const live = state.mode === "CONTENT" && (state.contentType === "personal" ? Boolean(state.personalPresentationId) : Boolean(state.text));
+  const liveIllustratedSong = state.mode === "CONTENT" && state.contentType === "song" && state.songMode === "illustrated" && Boolean(state.illustratedImageUrl);
+  const live = state.mode === "CONTENT" && (state.contentType === "personal" ? Boolean(state.personalPresentationId) : liveIllustratedSong ? true : Boolean(state.text));
   const standbyNotice = !live && state.mode === "STANDBY" && state.standbyMode === "notice" && state.standbyNoticeId && state.standbyNoticeFormat;
   const standbyDocNotice = Boolean(standbyNotice && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx"));
   const standbyImageNotice = Boolean(standbyNotice && state.standbyNoticeFormat === "image" && state.standbyNoticeImageDataUrl);
   const standbyTextNotice = Boolean(standbyNotice && state.standbyNoticeFormat === "text" && state.standbyNoticeText);
-  const usesSlideTheme = (live && state.contentType !== "personal") || standbyTextNotice;
-  const background = usesSlideTheme ? state.slideBackgroundDataUrl : (standbyImageNotice || standbyDocNotice ? null : state.backgroundDataUrl);
+  const usesSlideTheme = (live && state.contentType !== "personal" && !liveIllustratedSong) || standbyTextNotice;
+  const background = usesSlideTheme ? state.slideBackgroundDataUrl : (standbyImageNotice || standbyDocNotice || liveIllustratedSong ? null : state.backgroundDataUrl);
   const titleWords = state.songTitle?.trim().split(/\s+/) ?? [];
   const titleFirstWord = titleWords[0] ?? "";
   const titleRemainder = titleWords.slice(1).join(" ");
@@ -143,7 +144,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
   const textRef = useRef<HTMLParagraphElement>(null);
 
   useLayoutEffect(() => {
-    if (!live) return;
+    if (!live || liveIllustratedSong) return;
     const canvas = canvasRef.current;
     const text = textRef.current;
     if (!canvas || !text) return;
@@ -268,7 +269,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     return () => observer.disconnect();
   }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" || liveIllustratedSong || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
     {standbyDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
     {standbyImageNotice && state.standbyNoticeImageDataUrl && <img className="standby-image-stage" src={state.standbyNoticeImageDataUrl} alt={state.standbyNoticeName ?? "Aviso de espera"} />}
     {standbyTextNotice && state.standbyNoticeText && <>
@@ -278,7 +279,9 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       </div>
       {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
     </>}
-    {live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
+    {liveIllustratedSong && state.illustratedImageUrl
+      ? <img className="illustrated-slide-stage" src={state.illustratedImageUrl} alt="" />
+      : live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
       ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
       : live ? <>
       {state.contentType === "song" && state.songTitle
@@ -461,7 +464,7 @@ export function App() {
   const projectionView = new URLSearchParams(window.location.search).get("view") === "projection";
   const [state, setState] = useState<ProjectionState>({
     mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
-    songTitle: null, slidePosition: null, slideCount: null, bibleBookId: null,
+    songTitle: null, songMode: "text", illustratedImageUrl: null, slidePosition: null, slideCount: null, bibleBookId: null,
     bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
     personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null, backgroundDataUrl: null,
     backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
@@ -481,6 +484,8 @@ export function App() {
   const [query, setQuery] = useState("");
   const [selectedSong, setSelectedSong] = useState<SongDetails | null>(null);
   const [selectedPosition, setSelectedPosition] = useState(1);
+  const [songViewMode, setSongViewMode] = useState<"text" | "illustrated">("text");
+  const [illustratedStatus, setIllustratedStatus] = useState<IllustratedCacheStatusInfo | null>(null);
   const [libraryMode, setLibraryMode] = useState<"songs" | "bible" | "personal" | "templates">("songs");
   const [personalPresentation, setPersonalPresentation] = useState<PersonalPresentation | null>(null);
   const [personalSlidePosition, setPersonalSlidePosition] = useState(1);
@@ -517,9 +522,11 @@ export function App() {
     unsubscribe = window.projectionApp.onProjectionState(setState);
     if (projectionView) return () => unsubscribe();
     window.projectionApp.getSyncStatus().then(setSyncStatus).catch(() => undefined);
+    window.projectionApp.getIllustratedCacheStatus().then(setIllustratedStatus).catch(() => undefined);
     const unsubscribeSync = window.projectionApp.onSyncStatus(setSyncStatus);
+    const unsubscribeIllustrated = window.projectionApp.onIllustratedStatus(setIllustratedStatus);
     const unsubscribeData = window.projectionApp.onDataChanged(() => setDataRevision((value) => value + 1));
-    return () => { unsubscribe(); unsubscribeSync(); unsubscribeData(); };
+    return () => { unsubscribe(); unsubscribeSync(); unsubscribeIllustrated(); unsubscribeData(); };
   }, [projectionView]);
 
   useEffect(() => {
@@ -539,6 +546,7 @@ export function App() {
 
     if (selectedSong?.id === state.songId) {
       setSelectedPosition(state.slidePosition);
+      setSongViewMode(state.songMode);
       return;
     }
 
@@ -698,8 +706,16 @@ export function App() {
   const operatorPanelLocked = songScreenLocked || (libraryMode === "bible" && bibleMultiProjection);
   const personalSelectionBlocked = songProjectionActive || personalProjectionActive;
   const personalProjectionBlocked = projectionLocked && !personalProjectionActive;
+  const showingIllustrated = Boolean(
+    selectedSong && songViewMode === "illustrated" && selectedSong.illustratedSlides && selectedSong.illustratedSlides.length > 0,
+  );
+  const activeSlideCount = showingIllustrated
+    ? (selectedSong?.illustratedSlides?.length ?? 0)
+    : (selectedSong?.slides.length ?? 0);
   const selectedSlideIndex = selectedSong
-    ? Math.max(0, selectedSong.slides.findIndex((slide) => slide.position === selectedPosition))
+    ? Math.max(0, showingIllustrated
+      ? (selectedSong.illustratedSlides ?? []).findIndex((slide) => slide.position === selectedPosition)
+      : selectedSong.slides.findIndex((slide) => slide.position === selectedPosition))
     : 0;
   const visibleSlides = selectedSong?.slides.slice(selectedSlideIndex, selectedSlideIndex + 1) ?? [];
 
@@ -817,14 +833,73 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [selectedSong, selectedPosition, state.mode, state.contentType, state.songId, state.bibleVerseNumbers.join(","), libraryMode, multiSelectionEnabled, bibleMultiSelectionStatic, fontModalOpen, closeConfirmationOpen]);
+  }, [selectedSong, selectedPosition, songViewMode, state.mode, state.contentType, state.songId, state.bibleVerseNumbers.join(","), libraryMode, multiSelectionEnabled, bibleMultiSelectionStatic, fontModalOpen, closeConfirmationOpen]);
+
+  async function prepareSongMode(song: SongDetails): Promise<{ song: SongDetails; mode: "text" | "illustrated" }> {
+    if (!song.isIllustrated || !song.illustratedSlides?.length) {
+      setSongViewMode("text");
+      return { song, mode: "text" };
+    }
+    if (song.illustratedSlides.every((item) => item.cached)) {
+      setSongViewMode("illustrated");
+      return { song, mode: "illustrated" };
+    }
+    try {
+      const ensured = await window.projectionApp.ensureSongIllustrated(song.id);
+      const updatedSong: SongDetails = { ...song, illustratedSlides: ensured.illustratedSlides };
+      if (ensured.ready) {
+        setSongViewMode("illustrated");
+        return { song: updatedSong, mode: "illustrated" };
+      }
+      setSongViewMode("text");
+      showToast("Slides ilustrados não baixados (offline) — exibindo modo texto.");
+      return { song: updatedSong, mode: "text" };
+    } catch {
+      setSongViewMode("text");
+      showToast("Slides ilustrados indisponíveis offline — exibindo modo texto.");
+      return { song, mode: "text" };
+    }
+  }
+
+  async function toggleSongViewMode() {
+    if (!selectedSong || !selectedSong.isIllustrated) return;
+    const nextMode: "text" | "illustrated" = songViewMode === "illustrated" ? "text" : "illustrated";
+    if (nextMode === "illustrated") {
+      const { song: updated, mode } = await prepareSongMode(selectedSong);
+      setSelectedSong(updated);
+      if (mode !== "illustrated") return;
+      const maxPos = updated.illustratedSlides?.length ?? 1;
+      const clamped = Math.min(selectedPosition, maxPos);
+      setSelectedPosition(clamped);
+      if (state.mode === "CONTENT" && state.contentType === "song" && state.songId === updated.id) {
+        await window.projectionApp.showSongSlide(updated.id, clamped, "illustrated");
+      }
+      return;
+    }
+    setSongViewMode("text");
+    const maxPos = selectedSong.slides.length || 1;
+    const clamped = Math.min(selectedPosition, maxPos);
+    setSelectedPosition(clamped);
+    if (state.mode === "CONTENT" && state.contentType === "song" && state.songId === selectedSong.id) {
+      await window.projectionApp.showSongSlide(selectedSong.id, clamped, "text");
+    }
+  }
 
   async function selectSong(id: string) {
     try {
       const song = await window.projectionApp.getSong(id);
+      if (!song) {
+        setSelectedSong(null);
+        setSelectedPosition(1);
+        setSongViewMode("text");
+        setError("Este louvor não foi encontrado na base local.");
+        return;
+      }
       setSelectedSong(song);
       setSelectedPosition(1);
-      setError(song ? "" : "Este louvor não foi encontrado na base local.");
+      setError("");
+      const { song: prepared } = await prepareSongMode(song);
+      setSelectedSong(prepared);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível abrir o louvor.");
     }
@@ -876,17 +951,24 @@ export function App() {
     }
   }
 
-  async function projectSlide(position: number) {
+  async function projectSlide(position: number, modeOverride?: "text" | "illustrated") {
     if (state.mode === "CONTENT") {
       showToast("Já existe uma projeção ativa. Pressione Esc para voltar ao lobby.");
       return;
     }
-    const slide = selectedSong?.slides.find((item) => item.position === position);
-    if (!slide) return;
+    if (!selectedSong) return;
+    const mode = modeOverride ?? (showingIllustrated ? "illustrated" : "text");
+    if (mode === "illustrated") {
+      const ill = selectedSong.illustratedSlides?.find((item) => item.position === position);
+      if (!ill) return;
+    } else {
+      const slide = selectedSong.slides.find((item) => item.position === position);
+      if (!slide) return;
+    }
     try {
-      await window.projectionApp.showSongSlide(selectedSong!.id, position);
+      await window.projectionApp.showSongSlide(selectedSong.id, position, mode);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Não foi possível projetar esta estrofe.");
+      setError(reason instanceof Error ? reason.message : "Não foi possível projetar este slide.");
     }
   }
 
@@ -898,11 +980,12 @@ export function App() {
     const songId = songIdOverride ?? selectedPlaylistSongId ?? selectedSong?.id;
     if (!songId) return;
     try {
-      const song = selectedSong?.id === songId ? selectedSong : await window.projectionApp.getSong(songId);
-      if (!song) return;
+      const rawSong = selectedSong?.id === songId ? selectedSong : await window.projectionApp.getSong(songId);
+      if (!rawSong) return;
+      const { song, mode } = await prepareSongMode(rawSong);
       setSelectedSong(song);
       setSelectedPosition(1);
-      await window.projectionApp.showSongSlide(song.id, 1);
+      await window.projectionApp.showSongSlide(song.id, 1, mode);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível iniciar a projeção do louvor.");
     }
@@ -918,9 +1001,13 @@ export function App() {
       return;
     }
     if (!selectedSong) return;
-    const currentIndex = Math.max(0, selectedSong.slides.findIndex((slide) => slide.position === selectedPosition));
-    const nextIndex = Math.max(0, Math.min(selectedSong.slides.length - 1, currentIndex + direction));
-    setSelectedPosition(selectedSong.slides[nextIndex]?.position ?? 1);
+    const positions = showingIllustrated
+      ? (selectedSong.illustratedSlides ?? []).map((item) => item.position)
+      : selectedSong.slides.map((item) => item.position);
+    if (!positions.length) return;
+    const currentIndex = Math.max(0, positions.indexOf(selectedPosition));
+    const nextIndex = Math.max(0, Math.min(positions.length - 1, currentIndex + direction));
+    setSelectedPosition(positions[nextIndex] ?? 1);
   }
 
   async function choosePersonalPresentation() {
@@ -1119,12 +1206,34 @@ export function App() {
           <div className="playlist-list" aria-label="Lista de reprodução">
               {playlist.map((song, index) => <div className={`playlist-item${selectedPlaylistSongId === song.id ? " selected" : ""}${songScreenLocked ? " locked" : ""}`} key={song.id} aria-disabled={songScreenLocked} onClick={() => { if (songScreenLocked) return; setSelectedPlaylistSongId(song.id); void selectSong(song.id); }} onDoubleClick={() => { if (songScreenLocked) showToast("Não é possível trocar a lista durante a projeção de um louvor. Pressione Esc para voltar ao lobby."); }} title={songScreenLocked ? "Lista bloqueada até voltar ao lobby (Esc)" : "Clique para abrir as estrofes"}>
                 <span className="playlist-index">{String(index + 1).padStart(2, "0")}</span>
-                <span className="playlist-copy"><strong>{song.title}</strong><small>{isGroupSong(song.title) ? "Grupo de Louvor" : `Louvor ${String(song.number).padStart(2, "0")}`}</small></span>
+                <span className="playlist-copy"><strong>{song.title}{song.is_illustrated ? " (ilustrado)" : ""}</strong><small>{isGroupSong(song.title) ? "Grupo de Louvor" : `Louvor ${String(song.number).padStart(2, "0")}`}</small></span>
                 <button className={`song-queue-project${songProjectionBlockedByBible ? " is-locked" : ""}`} disabled={projectionLocked} aria-label={songProjectionBlockedByBible ? "Projeção de louvor bloqueada enquanto um versículo está ao vivo" : "Projetar este louvor desde a estrofe 1"} title={songProjectionBlockedByBible ? "Versículo em projeção · volte ao lobby para projetar um louvor" : "Projetar este louvor desde a estrofe 1"} onClick={(event) => { event.stopPropagation(); void startSongProjection(song.id); }}>{songProjectionBlockedByBible ? <span aria-hidden="true">🔒</span> : <span className="play-pulse">▶</span>}</button>
                 <button className="playlist-remove" aria-label={`Remover ${song.title} da lista`} disabled={songScreenLocked} onClick={(event) => { event.stopPropagation(); removeSongFromPlaylist(song.id); }}>×</button>
               </div>)}
               {playlist.length === 0 && <p className="playlist-empty">Selecione louvores na biblioteca para montar a sequência.</p>}
           </div>
+          {illustratedStatus && illustratedStatus.totalFiles > 0 && (
+            <div className="illustrated-pack-box">
+              {illustratedStatus.running ? (
+                <>
+                  <div className="illustrated-pack-label">
+                    <span>Baixando pacote infantil…</span>
+                    <strong>{illustratedStatus.cachedFiles}/{illustratedStatus.totalFiles}</strong>
+                  </div>
+                  <div className="update-progress" role="progressbar" aria-valuemin={0} aria-valuemax={illustratedStatus.totalFiles} aria-valuenow={illustratedStatus.cachedFiles}>
+                    <span style={{ width: `${Math.round((illustratedStatus.cachedFiles / Math.max(1, illustratedStatus.totalFiles)) * 100)}%` }} />
+                  </div>
+                </>
+              ) : illustratedStatus.missingFiles > 0 ? (
+                <button className="illustrated-pack-btn" onClick={() => void window.projectionApp.syncIllustratedPack()}>
+                  <strong>Baixar pacote infantil (offline)</strong>
+                  <span>{illustratedStatus.cachedFiles}/{illustratedStatus.totalFiles} · ~{Math.max(1, Math.round(illustratedStatus.missingBytes / 1024 / 1024))} MB</span>
+                </button>
+              ) : (
+                <div className="illustrated-pack-ready">✓ Pacote infantil offline ({illustratedStatus.totalFiles} slides)</div>
+              )}
+            </div>
+          )}
           <div className="sidebar-bottom"><span className="connection-dot" />BASE LOCAL CONECTADA</div>
           </>}
         </aside>
@@ -1153,7 +1262,7 @@ export function App() {
                 {songs.map((song) => (
                   <button className={`song-result${playlist.some((item) => item.id === song.id) ? " selected" : ""}`} key={song.id} onClick={() => void chooseSearchedSong(song)}>
                     {!isGroupSong(song.title) && <span className="song-number">{String(song.number).padStart(2, "0")}</span>}
-                    <span className="song-result-copy"><span className="song-result-title">{song.title}</span><span className="song-slide-count">{song.slide_count} estrofes</span></span>
+                    <span className="song-result-copy"><span className="song-result-title">{song.title}{song.is_illustrated ? " (ilustrado)" : ""}</span><span className="song-slide-count">{song.slide_count} estrofes</span></span>
                     {playlist.some((item) => item.id === song.id) && <span className="song-added-mark" aria-label="Adicionado à lista">✓</span>}
                   </button>
                 ))}
@@ -1170,14 +1279,50 @@ export function App() {
                       <div className="song-detail-meta"><div className="eyebrow">{isGroupSong(selectedSong.title) ? "GRUPO DE LOUVOR" : `LOUVOR ${String(selectedSong.number).padStart(2, "0")}`}</div></div>
                       <h2>{selectedSong.title}</h2>
                     </div>
+                    {selectedSong.isIllustrated && (
+                      <button
+                        className={`song-mode-toggle${showingIllustrated ? " is-illustrated" : ""}`}
+                        onClick={() => void toggleSongViewMode()}
+                        title={showingIllustrated ? "Alternar para projeção em texto" : "Alternar para slides ilustrados"}
+                      >
+                        {showingIllustrated ? "Modo texto" : "Modo ilustrado"}
+                      </button>
+                    )}
                   </div>
-                  <div className="stanza-list">
-                    {visibleSlides.map((slide) => <StanzaPreviewCard key={slide.position} slide={slide} selected={selectedPosition === slide.position} onSelect={() => setSelectedPosition(slide.position)} onProject={() => void projectSlide(slide.position)} />)}
-                  </div>
-                  <div className="stanza-pager" aria-label="Navegação das estrofes">
-                    <button className="stanza-arrow" aria-label="Estrofe anterior" disabled={selectedSlideIndex === 0} onClick={() => moveStanza(-1)}>‹</button>
-                    <span className="stanza-counter" aria-live="polite"><strong>{selectedSlideIndex + 1}</strong><span>de</span><strong>{selectedSong.slides.length}</strong></span>
-                    <button className="stanza-arrow" aria-label="Próxima estrofe" disabled={selectedSlideIndex >= selectedSong.slides.length - 1} onClick={() => moveStanza(1)}>›</button>
+                  {showingIllustrated && selectedSong.illustratedSlides ? (
+                    <div className="illustrated-slide-grid" aria-label="Slides ilustrados do louvor">
+                      {selectedSong.illustratedSlides.map((slide) => {
+                        const isSelected = selectedPosition === slide.position;
+                        const isLive = state.mode === "CONTENT" && state.contentType === "song" && state.songId === selectedSong.id && state.songMode === "illustrated" && state.slidePosition === slide.position;
+                        return (
+                          <div
+                            key={slide.position}
+                            className={`illustrated-slide-card${isSelected ? " selected" : ""}${isLive ? " is-live" : ""}`}
+                            onClick={() => setSelectedPosition(slide.position)}
+                            onDoubleClick={() => void projectSlide(slide.position, "illustrated")}
+                          >
+                            <div className="illustrated-slide-thumb">
+                              <img src={slide.url} alt={`Slide ${slide.position}`} />
+                              <span className="illustrated-slide-badge">Slide {slide.position}</span>
+                              <button
+                                className="illustrated-slide-play"
+                                aria-label={`Projetar slide ${slide.position}`}
+                                onClick={(event) => { event.stopPropagation(); setSelectedPosition(slide.position); void projectSlide(slide.position, "illustrated"); }}
+                              >▶</button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="stanza-list">
+                      {visibleSlides.map((slide) => <StanzaPreviewCard key={slide.position} slide={slide} selected={selectedPosition === slide.position} onSelect={() => setSelectedPosition(slide.position)} onProject={() => void projectSlide(slide.position, "text")} />)}
+                    </div>
+                  )}
+                  <div className="stanza-pager" aria-label="Navegação dos slides">
+                    <button className="stanza-arrow" aria-label="Slide anterior" disabled={selectedSlideIndex === 0} onClick={() => moveStanza(-1)}>‹</button>
+                    <span className="stanza-counter" aria-live="polite"><strong>{selectedSlideIndex + 1}</strong><span>de</span><strong>{activeSlideCount}</strong></span>
+                    <button className="stanza-arrow" aria-label="Próximo slide" disabled={selectedSlideIndex >= activeSlideCount - 1} onClick={() => moveStanza(1)}>›</button>
                   </div>
                 </>
               ) : (

@@ -29,6 +29,7 @@ export function loadConfig(env = process.env) {
     cacheDir: path.join(dataDir, "cache"),
     seedDbPath: path.resolve(env.SEED_DB_PATH || path.join(serverDir, "..", "data", "projecao.sqlite")),
     updatesDir: path.resolve(env.UPDATES_DIR || path.join(dataDir, "updates")),
+    illustratedMediaDir: path.resolve(env.ILLUSTRATED_MEDIA_DIR || path.join(dataDir, "media", "illustrated")),
     adminPassword,
     sessionSecret,
     sessionTtlMs: intFromEnv(env, "SESSION_TTL_DAYS", 90, 1, 365) * 24 * 60 * 60 * 1000,

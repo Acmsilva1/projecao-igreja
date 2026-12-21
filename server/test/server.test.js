@@ -240,6 +240,72 @@ test("cadastra, exibe e exclui avisos de texto e imagem PNG pelo painel e inclui
   assert.equal(db.prepare("SELECT id FROM standby_notices WHERE id = ?").get(row.id), undefined);
 });
 
+
+test("migração 0003, upload/remoção de slides ilustrados no /admin e streaming /media/illustrated com anti-path-traversal", async () => {
+  const migrationSql = fs.readFileSync(path.resolve(import.meta.dirname, "..", "..", "migrations", "0003_song_illustrated_slides.sql"), "utf8");
+  db.exec(migrationSql);
+  const idx = db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_song_illustrated_slides_sha256'").get();
+  assert.ok(idx, "índice idx_song_illustrated_slides_sha256 deve existir");
+
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const versionBefore = (await (await fetch(`${base}/api/sync/version`)).json()).version;
+
+  // Minimal valid WebP header (RIFF....WEBP)
+  const webpBytes = Buffer.from([
+    0x52, 0x49, 0x46, 0x46, 0x1a, 0x00, 0x00, 0x00,
+    0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
+    0x0e, 0x00, 0x00, 0x00, 0x30, 0x01, 0x00, 0x9d,
+    0x01, 0x2a, 0x01, 0x00, 0x01, 0x00, 0x00, 0x34,
+    0x25, 0xa4,
+  ]);
+  const form = new FormData();
+  form.append("number", "1");
+  form.append("images", new Blob([webpBytes], { type: "image/webp" }), "slide1.webp");
+  const upRes = await fetch(`${base}/admin/illustrated`, {
+    method: "POST",
+    headers: { cookie },
+    body: form,
+    redirect: "manual",
+  });
+  assert.equal(upRes.status, 303);
+
+  const versionAfter = (await (await fetch(`${base}/api/sync/version`)).json()).version;
+  assert.equal(versionAfter, versionBefore + 1);
+
+  const slideRow = db.prepare("SELECT sha256, size_bytes FROM song_illustrated_slides WHERE song_id = 'collection-2027:001' AND position = 1").get();
+  assert.ok(slideRow?.sha256);
+  assert.equal(slideRow.size_bytes, webpBytes.length);
+
+  // GET 200 with immutable cache
+  const mediaRes = await fetch(`${base}/media/illustrated/${slideRow.sha256}.webp`);
+  assert.equal(mediaRes.status, 200);
+  assert.equal(mediaRes.headers.get("content-type"), "image/webp");
+  assert.equal(mediaRes.headers.get("cache-control"), "public, max-age=31536000, immutable");
+  assert.deepEqual(Buffer.from(await mediaRes.arrayBuffer()), webpBytes);
+
+  // GET 404 for unknown hash
+  assert.equal((await fetch(`${base}/media/illustrated/${"0".repeat(64)}.webp`)).status, 404);
+
+  // Anti-path-traversal & strict filename validation
+  for (const bad of ["../projecao.sqlite", "..%2fprojecao.sqlite", "notahash.webp", `${"A".repeat(64)}.webp`, `${"a".repeat(64)}.png`]) {
+    assert.equal((await fetch(`${base}/media/illustrated/${bad}`)).status, 404, `deve rejeitar ${bad}`);
+  }
+
+  // List page shows the song
+  const listHtml = await (await fetch(`${base}/admin/illustrated`, { headers: { cookie } })).text();
+  assert.match(listHtml, /collection-2027:001|\/admin\/illustrated\/1/);
+
+  // Delete removes rows and orphan webp
+  const delRes = await fetch(`${base}/admin/illustrated/1/delete`, {
+    method: "POST",
+    headers: { cookie },
+    redirect: "manual",
+  });
+  assert.equal(delRes.status, 303);
+  assert.equal(db.prepare("SELECT count(*) AS c FROM song_illustrated_slides WHERE song_id = 'collection-2027:001'").get().c, 0);
+  assert.equal((await fetch(`${base}/media/illustrated/${slideRow.sha256}.webp`)).status, 404);
+});
+
 test("rate limit no login", async () => {
   for (let i = 0; i < 3; i += 1) assert.equal((await login("errada-errada")).status, 401);
   assert.equal((await login("errada-errada")).status, 429);

@@ -12,6 +12,7 @@ services:
     volumes:
       - projecao-dados:/data
       - projecao-updates:/updates
+      - projecao-illustrated:/media/illustrated
     mem_limit: 128m
     cpus: 0.5
     read_only: true
@@ -28,3 +29,4 @@ services:
 volumes:
   projecao-dados:
   projecao-updates:
+  projecao-illustrated:

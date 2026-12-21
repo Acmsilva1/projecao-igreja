@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, session } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, screen, session } from "electron";
 import Database from "better-sqlite3";
 import path from "node:path";
 import fs from "node:fs";
@@ -7,6 +7,21 @@ import { execFile } from "node:child_process";
 import { resolveServerUrl, SYNC_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from "./config";
 import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./sync";
 import { downloadAppUpdate, installDownloadedAppUpdate, startAutoUpdate, type AppUpdateState } from "./updater";
+import {
+  ensureIllustratedTableLocal,
+  ensureSongIllustratedCached,
+  getIllustratedCacheStats,
+  isCachedHash,
+  syncIllustratedCache,
+  type IllustratedCacheStatus,
+} from "./illustratedCache";
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: "projecao-media",
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+  },
+]);
 
 type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep";
 type StandbyMode = "wallpaper" | "notice";
@@ -31,6 +46,8 @@ type ProjectionState = {
   songId: string | null;
   songNumber: number | null;
   songTitle: string | null;
+  songMode: "text" | "illustrated";
+  illustratedImageUrl: string | null;
   slidePosition: number | null;
   slideCount: number | null;
   bibleBookId: string | null;
@@ -69,9 +86,11 @@ let syncClient: SyncClient | null = null;
 let appUpdateState: AppUpdateState = "idle";
 let appUpdateProgress: number | null = null;
 let selectedPersonalPresentation: SelectedPersonalPresentation | null = null;
+let illustratedSyncRunning: Promise<IllustratedCacheStatus> | null = null;
+let lastIllustratedStatus: IllustratedCacheStatus | null = null;
 let projectionState: ProjectionState = {
   mode: "STANDBY", contentType: null, text: "", songId: null, songNumber: null,
-  songTitle: null, slidePosition: null, slideCount: null,
+  songTitle: null, songMode: "text", illustratedImageUrl: null, slidePosition: null, slideCount: null,
   bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
   personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null,
   backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI",
@@ -109,9 +128,49 @@ function userDatabasePath() {
   return path.join(app.getPath("userData"), "projecao.sqlite");
 }
 
+function illustratedCacheDir() {
+  return path.join(app.getPath("userData"), "illustrated-cache");
+}
+
+function illustratedMediaUrl(sha256: string) {
+  return `projecao-media://illustrated/${sha256}.webp`;
+}
+
+function currentIllustratedStatus(): IllustratedCacheStatus {
+  if (lastIllustratedStatus && lastIllustratedStatus.running) return lastIllustratedStatus;
+  if (!database) {
+    return lastIllustratedStatus ?? {
+      running: false, totalFiles: 0, cachedFiles: 0, missingFiles: 0,
+      totalBytes: 0, missingBytes: 0, downloadedInRun: 0, failedInRun: 0,
+    };
+  }
+  const stats = getIllustratedCacheStats(database, illustratedCacheDir());
+  lastIllustratedStatus = stats;
+  return stats;
+}
+
+function startIllustratedCacheSync(): Promise<IllustratedCacheStatus> {
+  if (illustratedSyncRunning) return illustratedSyncRunning;
+  const serverUrl = resolveServerUrl(app.getPath("userData"));
+  illustratedSyncRunning = syncIllustratedCache({
+    getDb: () => database,
+    cacheDir: illustratedCacheDir(),
+    serverUrl,
+    concurrency: 4,
+    onProgress: (status) => {
+      lastIllustratedStatus = status;
+      sendToOperator("illustrated:status", status);
+    },
+  }).finally(() => {
+    illustratedSyncRunning = null;
+  });
+  return illustratedSyncRunning;
+}
+
 function openDatabaseConnection() {
   database = new Database(userDatabasePath());
   database.pragma("foreign_keys = ON");
+  ensureIllustratedTableLocal(database);
   return database;
 }
 
@@ -430,6 +489,8 @@ function returnToStandby() {
     songId: null,
     songNumber: null,
     songTitle: null,
+    songMode: "text",
+    illustratedImageUrl: null,
     slidePosition: null,
     slideCount: null,
     bibleBookId: null,
@@ -445,8 +506,43 @@ function returnToStandby() {
   syncClient?.applyPendingIfSafe();
 }
 
-function projectSongSlide(songId: string, slidePosition: number) {
+function projectSongSlide(songId: string, slidePosition: number, requestedMode?: "text" | "illustrated") {
   if (!database) throw new Error("Banco local indisponível");
+  if (requestedMode === "illustrated") {
+    const illSlide = database.prepare(
+      `SELECT s.id AS song_id, s.number, s.title, sis.position, sis.sha256,
+         (SELECT count(*) FROM song_illustrated_slides all_s WHERE all_s.song_id=s.id) AS slide_count
+       FROM songs s JOIN song_illustrated_slides sis ON sis.song_id=s.id
+       WHERE s.id=? AND sis.position=?`,
+    ).get(songId, slidePosition) as {
+      song_id: string; number: number; title: string; position: number; sha256: string; slide_count: number;
+    } | undefined;
+    if (illSlide && isCachedHash(illustratedCacheDir(), illSlide.sha256)) {
+      projectionState = {
+        ...projectionState,
+        mode: "CONTENT",
+        contentType: "song",
+        text: "",
+        songId: illSlide.song_id,
+        songNumber: /^GL\s*-\s*/i.test(illSlide.title) ? null : illSlide.number,
+        songTitle: illSlide.title,
+        songMode: "illustrated",
+        illustratedImageUrl: illustratedMediaUrl(illSlide.sha256),
+        slidePosition: illSlide.position,
+        slideCount: illSlide.slide_count,
+        bibleBookId: null,
+        bibleChapter: null,
+        bibleStartVerse: null,
+        bibleEndVerse: null,
+        bibleVerseNumbers: [],
+        personalPresentationId: null,
+        personalPresentationName: null,
+        personalPresentationFormat: null,
+      };
+      broadcastProjection();
+      return projectionState;
+    }
+  }
   const slide = database.prepare(
     `SELECT s.id AS song_id,s.number,s.title,ss.position,ss.text,
        (SELECT count(*) FROM song_slides all_slides WHERE all_slides.song_id=s.id) AS slide_count
@@ -464,6 +560,8 @@ function projectSongSlide(songId: string, slidePosition: number) {
     songId: slide.song_id,
     songNumber: /^GL\s*-\s*/i.test(slide.title) ? null : slide.number,
     songTitle: slide.title,
+    songMode: "text",
+    illustratedImageUrl: null,
     slidePosition: slide.position,
     slideCount: slide.slide_count,
     bibleBookId: null,
@@ -508,7 +606,7 @@ function navigateLiveSlide(direction: -1 | 1) {
     projectionState.slidePosition + direction,
   ));
   if (nextPosition === projectionState.slidePosition) return projectionState;
-  return projectSongSlide(projectionState.songId, nextPosition);
+  return projectSongSlide(projectionState.songId, nextPosition, projectionState.songMode);
 }
 
 function projectBibleVerses(bookId: string, chapter: number, requestedVerses: number[]) {
@@ -538,6 +636,8 @@ function projectBibleVerses(bookId: string, chapter: number, requestedVerses: nu
     songId: null,
     songNumber: null,
     songTitle: `${book.name} ${chapter}:${verseReference}`,
+    songMode: "text",
+    illustratedImageUrl: null,
     slidePosition: startVerse,
     slideCount: verses.length,
     bibleBookId: bookId,
@@ -616,6 +716,8 @@ function startSync() {
       applyStandbyNoticeToState();
       broadcastProjection();
       sendToOperator("sync:dataChanged");
+      sendToOperator("illustrated:status", currentIllustratedStatus());
+      void startIllustratedCacheSync();
     },
   }, readDataVersion(database));
   syncClient.start(SYNC_INTERVAL_MS);
@@ -756,12 +858,13 @@ function registerIpc() {
     const exactNumber = /^\d{1,3}$/.test(query) ? Number(query) : -1;
     if (!query) {
       return database.prepare(
-        "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count FROM songs s JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT 1000",
+        "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count, EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated FROM songs s JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT 1000",
       ).all();
     }
     if (/^\d+$/.test(query)) {
       const numericPrefixMatches = database.prepare(
-        `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
+        `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count,
+           EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated
          FROM songs s JOIN song_slides sl ON sl.song_id=s.id
          WHERE s.number IS NOT NULL
            AND (CAST(s.number AS TEXT) LIKE ? ESCAPE '\\' OR printf('%02d',s.number) LIKE ? ESCAPE '\\')
@@ -773,7 +876,8 @@ function registerIpc() {
     }
     const titleConditions = tokens.map(() => "s.normalized_title LIKE ? ESCAPE '\\'").join(" AND ");
     const titleMatches = database.prepare(
-      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
+      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count,
+         EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated
        FROM songs s JOIN song_slides sl ON sl.song_id=s.id
        WHERE (${titleConditions}) OR (s.number = ? AND s.title NOT LIKE 'GL - %')
        GROUP BY s.id
@@ -793,7 +897,8 @@ function registerIpc() {
     );
     if (titleMatches.length || !ftsQuery) return titleMatches;
     return database.prepare(
-      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count
+      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count,
+         EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated
        FROM songs s JOIN song_slides sl ON sl.song_id=s.id
        WHERE s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ?)
        GROUP BY s.id ORDER BY s.number LIMIT 8`,
@@ -813,7 +918,16 @@ function registerIpc() {
     const slides = database.prepare(
       "SELECT position,text FROM song_slides WHERE song_id=? ORDER BY position",
     ).all(id);
-    return { ...song, slides };
+    const cacheDir = illustratedCacheDir();
+    const rawIllustrated = database.prepare(
+      "SELECT position,sha256,size_bytes,width,height FROM song_illustrated_slides WHERE song_id=? ORDER BY position",
+    ).all(id) as Array<{ position: number; sha256: string; size_bytes: number; width: number; height: number }>;
+    const illustratedSlides = rawIllustrated.map((row) => ({
+      ...row,
+      cached: isCachedHash(cacheDir, row.sha256),
+      url: illustratedMediaUrl(row.sha256),
+    }));
+    return { ...song, slides, isIllustrated: illustratedSlides.length > 0, illustratedSlides };
   });
 
   ipcMain.handle("bible:getChapter", (event, bookId: unknown, chapter: unknown) => {
@@ -851,7 +965,44 @@ function registerIpc() {
   ipcMain.handle("sync:retry", async (event) => {
     assertOperator(event);
     await syncClient?.syncNow();
+    void startIllustratedCacheSync();
     return currentSyncStatus();
+  });
+
+  ipcMain.handle("illustrated:getStatus", (event) => {
+    assertOperator(event);
+    return currentIllustratedStatus();
+  });
+
+  ipcMain.handle("illustrated:sync", async (event) => {
+    assertOperator(event);
+    return startIllustratedCacheSync();
+  });
+
+  ipcMain.handle("songs:ensureIllustrated", async (event, id: unknown) => {
+    assertOperator(event);
+    if (!database) throw new Error("Banco local indisponível");
+    if (typeof id !== "string" || !/^collection-2027:\d{3,4}$/.test(id)) {
+      throw new Error("Identificador de louvor inválido");
+    }
+    const cacheDir = illustratedCacheDir();
+    const serverUrl = resolveServerUrl(app.getPath("userData"));
+    const result = await ensureSongIllustratedCached({
+      db: database,
+      cacheDir,
+      serverUrl,
+      songId: id,
+    });
+    const rawIllustrated = database.prepare(
+      "SELECT position,sha256,size_bytes,width,height FROM song_illustrated_slides WHERE song_id=? ORDER BY position",
+    ).all(id) as Array<{ position: number; sha256: string; size_bytes: number; width: number; height: number }>;
+    const illustratedSlides = rawIllustrated.map((row) => ({
+      ...row,
+      cached: isCachedHash(cacheDir, row.sha256),
+      url: illustratedMediaUrl(row.sha256),
+    }));
+    sendToOperator("illustrated:status", currentIllustratedStatus());
+    return { ...result, illustratedSlides };
   });
 
   ipcMain.handle("app:updateDownload", async (event) => {
@@ -1023,7 +1174,7 @@ function registerIpc() {
     return projectionState;
   });
 
-  ipcMain.handle("projection:showSongSlide", (event, songId: unknown, slidePosition: unknown) => {
+  ipcMain.handle("projection:showSongSlide", async (event, songId: unknown, slidePosition: unknown, mode?: unknown) => {
     assertOperator(event);
     if (typeof songId !== "string" || !/^collection-2027:\d{3,4}$/.test(songId)) {
       throw new Error("Identificador de louvor inválido");
@@ -1031,7 +1182,21 @@ function registerIpc() {
     if (typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1 || slidePosition > 100) {
       throw new Error("Número de estrofe inválido");
     }
-    return projectSongSlide(songId, slidePosition);
+    const resolvedMode = mode === "illustrated" ? "illustrated" : "text";
+    if (resolvedMode === "illustrated" && database) {
+      const row = database.prepare(
+        "SELECT sha256 FROM song_illustrated_slides WHERE song_id=? AND position=?",
+      ).get(songId, slidePosition) as { sha256: string } | undefined;
+      if (row && !isCachedHash(illustratedCacheDir(), row.sha256)) {
+        await ensureSongIllustratedCached({
+          db: database,
+          cacheDir: illustratedCacheDir(),
+          serverUrl: resolveServerUrl(app.getPath("userData")),
+          songId,
+        });
+      }
+    }
+    return projectSongSlide(songId, slidePosition, resolvedMode);
   });
 
   ipcMain.handle("projection:showBibleVerses", (event, bookId: unknown, chapter: unknown, verses: unknown) => {
@@ -1063,6 +1228,8 @@ function registerIpc() {
       songId: null,
       songNumber: null,
       songTitle: null,
+      songMode: "text",
+      illustratedImageUrl: null,
       slidePosition,
       slideCount,
       bibleBookId: null,
@@ -1124,13 +1291,36 @@ function registerIpc() {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  protocol.handle("projecao-media", async (request) => {
+    try {
+      const parsed = new URL(request.url);
+      if (parsed.hostname !== "illustrated") {
+        return new Response("Not found", { status: 404 });
+      }
+      const filename = parsed.pathname.replace(/^\/+/, "");
+      if (!/^[a-f0-9]{64}\.webp$/.test(filename)) {
+        return new Response("Not found", { status: 404 });
+      }
+      const filePath = path.join(illustratedCacheDir(), filename);
+      const data = await fs.promises.readFile(filePath);
+      return new Response(data, {
+        status: 200,
+        headers: {
+          "Content-Type": "image/webp",
+          "Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
+    } catch {
+      return new Response("Not found", { status: 404 });
+    }
+  });
   if (!devServerUrl) {
     session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
       callback({
         responseHeaders: {
           ...details.responseHeaders,
           "Content-Security-Policy": [
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: projecao-media:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'",
           ],
         },
       });

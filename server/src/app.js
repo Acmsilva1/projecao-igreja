@@ -1,7 +1,9 @@
 import fs from "node:fs";
+import path from "node:path";
 import http from "node:http";
 import { createAuth } from "./auth.js";
 import { readVersion } from "./db.js";
+import * as illustrated from "./repositories/illustrated.js";
 import * as notices from "./repositories/notices.js";
 import * as songs from "./repositories/songs.js";
 import { serveStatic } from "./static.js";
@@ -9,6 +11,7 @@ import * as views from "./views.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 6 * 1024 * 1024;
+const MAX_ILLUSTRATED_UPLOAD_BYTES = 25 * 1024 * 1024;
 const SECURITY_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "same-origin",
@@ -59,10 +62,10 @@ async function readForm(req) {
   return new URLSearchParams(await readBody(req));
 }
 
-async function readMultipartForm(req) {
+async function readMultipartForm(req, maxBytes = MAX_UPLOAD_BYTES) {
   const contentType = req.headers["content-type"] ?? "";
   if (contentType.toLowerCase().startsWith("multipart/form-data")) {
-    const raw = await readRawBody(req, MAX_UPLOAD_BYTES);
+    const raw = await readRawBody(req, maxBytes);
     const request = new Request("http://localhost/upload", {
       method: "POST",
       headers: { "content-type": contentType },
@@ -152,6 +155,115 @@ export function createApp({ config, db, snapshots }) {
     fs.createReadStream(snapshot.path).pipe(res);
   }
 
+
+  function serveIllustratedMedia(req, res, rawFilename) {
+    if (!illustrated.isValidIllustratedFilename(rawFilename)) {
+      throw new HttpError(404, "Mídia não encontrada");
+    }
+    const filePath = path.join(config.illustratedMediaDir, rawFilename);
+    let stat;
+    try {
+      stat = fs.statSync(filePath);
+    } catch {
+      throw new HttpError(404, "Mídia não encontrada");
+    }
+    if (!stat.isFile()) throw new HttpError(404, "Mídia não encontrada");
+    res.writeHead(200, {
+      "Content-Type": "image/webp",
+      "Content-Length": stat.size,
+      "Cache-Control": "public, max-age=31536000, immutable",
+      ETag: `"${rawFilename.slice(0, 64)}"`,
+      "X-Content-Type-Options": "nosniff",
+    });
+    if (req.method === "HEAD") return res.end();
+    fs.createReadStream(filePath).pipe(res);
+  }
+
+  async function extractUploadedImages(form) {
+    const entries = form.getAll("images");
+    const buffers = [];
+    for (const entry of entries) {
+      if (entry && typeof entry === "object" && typeof entry.arrayBuffer === "function") {
+        const buf = Buffer.from(await entry.arrayBuffer());
+        if (buf.length > 0) buffers.push(buf);
+      }
+    }
+    return buffers;
+  }
+
+  async function adminIllustratedRoutes(req, res, url, method, version) {
+    const p = url.pathname;
+    if (p === "/admin/illustrated" && method === "GET") {
+      const query = url.searchParams.get("q") ?? "";
+      return sendHtml(res, 200, views.illustratedListPage({
+        songs: illustrated.listIllustratedSongs(db, query),
+        query,
+        notice: url.searchParams.get("ok") ?? "",
+        version,
+      }));
+    }
+    if (p === "/admin/illustrated" && method === "POST") {
+      const form = await readMultipartForm(req, MAX_ILLUSTRATED_UPLOAD_BYTES);
+      const rawNum = String(form.get("number") ?? "").trim();
+      const files = await extractUploadedImages(form);
+      if (!/^\d{1,4}$/.test(rawNum)) {
+        return sendHtml(res, 422, views.illustratedListPage({
+          songs: illustrated.listIllustratedSongs(db, ""),
+          errors: ["Informe um número de louvor válido."],
+          version,
+        }));
+      }
+      const number = Number(rawNum);
+      try {
+        const result = illustrated.replaceSongIllustratedSlides(db, config.illustratedMediaDir, number, files);
+        return redirect(res, `/admin/illustrated/${number}?ok=${encodeURIComponent(`Slides ilustrados salvos (${result.song.slides.length} slides). Versão dos dados: ${result.version}.`)}`);
+      } catch (error) {
+        if (error instanceof illustrated.IllustratedValidationError || error instanceof illustrated.IllustratedNotFoundError) {
+          const msgs = error instanceof illustrated.IllustratedValidationError ? error.messages : [error.message];
+          return sendHtml(res, 422, views.illustratedListPage({
+            songs: illustrated.listIllustratedSongs(db, ""),
+            errors: msgs,
+            version,
+          }));
+        }
+        throw error;
+      }
+    }
+    const delMatch = /^\/admin\/illustrated\/(\d{1,4})\/delete$/.exec(p);
+    if (delMatch && method === "POST") {
+      const number = Number(delMatch[1]);
+      const result = illustrated.deleteSongIllustratedSlides(db, config.illustratedMediaDir, number);
+      return redirect(res, `/admin/illustrated?ok=${encodeURIComponent(`Ilustrações do louvor ${number} removidas. Versão dos dados: ${result.version}.`)}`);
+    }
+    const songMatch = /^\/admin\/illustrated\/(\d{1,4})$/.exec(p);
+    if (songMatch) {
+      const number = Number(songMatch[1]);
+      const song = illustrated.getSongWithIllustratedSlides(db, number);
+      if (!song) throw new HttpError(404, "Louvor não encontrado");
+      if (method === "GET") {
+        return sendHtml(res, 200, views.illustratedManagePage({
+          song,
+          notice: url.searchParams.get("ok") ?? "",
+          version,
+        }));
+      }
+      if (method === "POST") {
+        const form = await readMultipartForm(req, MAX_ILLUSTRATED_UPLOAD_BYTES);
+        const files = await extractUploadedImages(form);
+        try {
+          const result = illustrated.replaceSongIllustratedSlides(db, config.illustratedMediaDir, number, files);
+          return redirect(res, `/admin/illustrated/${number}?ok=${encodeURIComponent(`Slides ilustrados atualizados (${result.song.slides.length} slides). Versão dos dados: ${result.version}.`)}`);
+        } catch (error) {
+          if (error instanceof illustrated.IllustratedValidationError) {
+            return sendHtml(res, 422, views.illustratedManagePage({ song, errors: error.messages, version }));
+          }
+          throw error;
+        }
+      }
+    }
+    throw new HttpError(404, "Página não encontrada");
+  }
+
   function songFromForm(form) {
     return { number: form.get("number") ?? "", title: form.get("title") ?? "", stanzas: songs.parseStanzas(form.get("stanzas") ?? "") };
   }
@@ -208,6 +320,9 @@ export function createApp({ config, db, snapshots }) {
     const path = url.pathname;
     if (path === "/admin/notices" || path.startsWith("/admin/notices/")) {
       return adminNoticeRoutes(req, res, url, method, version);
+    }
+    if (path === "/admin/illustrated" || path.startsWith("/admin/illustrated/")) {
+      return adminIllustratedRoutes(req, res, url, method, version);
     }
     if (path === "/admin" && method === "GET") {
       const query = url.searchParams.get("q") ?? "";
@@ -297,6 +412,9 @@ export function createApp({ config, db, snapshots }) {
     if (path.startsWith("/updates/") && (method === "GET" || method === "HEAD")) {
       return serveStatic(req, res, config.updatesDir, path.slice("/updates/".length));
     }
+    if (path.startsWith("/media/illustrated/") && (method === "GET" || method === "HEAD")) {
+      return serveIllustratedMedia(req, res, path.slice("/media/illustrated/".length));
+    }
 
     if (method !== "GET" && method !== "HEAD") assertSameOrigin(req);
 
@@ -340,8 +458,8 @@ export function createApp({ config, db, snapshots }) {
     let message = "Erro interno";
     let details;
     if (error instanceof HttpError) ({ status, message } = error);
-    else if (error instanceof songs.ValidationError || error instanceof notices.NoticeValidationError) { status = 400; message = "Dados inválidos"; details = error.messages; }
-    else if (error instanceof songs.NotFoundError || error instanceof notices.NoticeNotFoundError) { status = 404; message = error.message; }
+    else if (error instanceof songs.ValidationError || error instanceof notices.NoticeValidationError || error instanceof illustrated.IllustratedValidationError) { status = 400; message = "Dados inválidos"; details = error.messages; }
+    else if (error instanceof songs.NotFoundError || error instanceof notices.NoticeNotFoundError || error instanceof illustrated.IllustratedNotFoundError) { status = 404; message = error.message; }
     else console.error("Erro ao processar", req.method, req.url, error);
     if (res.headersSent) return res.destroy();
     if ((req.url ?? "").startsWith("/api/")) return sendJson(res, status, details ? { error: message, details } : { error: message });

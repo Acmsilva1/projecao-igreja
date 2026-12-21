@@ -5,6 +5,8 @@ type ProjectionState = {
   songId: string | null;
   songNumber: number | null;
   songTitle: string | null;
+  songMode: "text" | "illustrated";
+  illustratedImageUrl: string | null;
   slidePosition: number | null;
   slideCount: number | null;
   bibleBookId: string | null;
@@ -39,7 +41,7 @@ type DisplayInfo = {
   bounds: { x: number; y: number; width: number; height: number };
   primary: boolean;
 };
-type SongSummary = { id: string; number: number; title: string; slide_count: number };
+type SongSummary = { id: string; number: number; title: string; slide_count: number; is_illustrated?: number | boolean };
 type SongDetails = {
   id: string;
   number: number;
@@ -92,7 +94,11 @@ interface Window {
     getSong: (id: string) => Promise<SongDetails | null>;
     getBibleChapter: (bookId: string, chapter: number) => Promise<BibleChapter>;
     getProjectionState: () => Promise<ProjectionState>;
-    showSongSlide: (songId: string, slidePosition: number) => Promise<ProjectionState>;
+    showSongSlide: (songId: string, slidePosition: number, mode?: "text" | "illustrated") => Promise<ProjectionState>;
+    ensureSongIllustrated: (songId: string) => Promise<{ ready: boolean; cachedCount: number; totalCount: number; illustratedSlides: IllustratedSlideInfo[] }>;
+    getIllustratedCacheStatus: () => Promise<IllustratedCacheStatusInfo>;
+    syncIllustratedPack: () => Promise<IllustratedCacheStatusInfo>;
+    onIllustratedStatus: (callback: (status: IllustratedCacheStatusInfo) => void) => () => void;
     showBibleVerses: (bookId: string, chapter: number, verses: number[]) => Promise<ProjectionState>;
     choosePersonalPresentation: () => Promise<PersonalPresentation | null>;
     clearPersonalPresentation: () => Promise<void>;
