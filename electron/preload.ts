@@ -33,6 +33,7 @@ type ProjectionState = {
   standbyNoticeSlideCount: number;
   projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
   projectionTransition: "push" | "fade" | "zoom" | "wipe" | "none";
+  bibleFontSize: "compact" | "medium" | "balanced" | "large" | "xlarge";
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
@@ -123,6 +124,8 @@ const api = {
     ipcRenderer.invoke("settings:setProjectionFont", font),
   setProjectionTransition: (transition: ProjectionState["projectionTransition"]): Promise<ProjectionState> =>
     ipcRenderer.invoke("settings:setProjectionTransition", transition),
+  setBibleFontSize: (size: ProjectionState["bibleFontSize"]): Promise<ProjectionState> =>
+    ipcRenderer.invoke("settings:setBibleFontSize", size),
   getSyncStatus: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:getStatus"),
   retrySync: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("sync:retry"),
   downloadAppUpdate: (): Promise<SyncStatusInfo> => ipcRenderer.invoke("app:updateDownload"),

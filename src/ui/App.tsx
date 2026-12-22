@@ -260,7 +260,9 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       const isBible = state.contentType === "bible";
       if (isBible && bibleFits && text.querySelectorAll(".projected-verse").length === 1) {
         const wrappedSize = Number.parseFloat(text.style.fontSize) || high;
-        const wrappedLines = Math.round(text.scrollHeight / (wrappedSize * 1.18));
+        const firstVerse = text.querySelector<HTMLElement>(".projected-verse");
+        const verseLineHeight = Number.parseFloat(getComputedStyle(text).lineHeight) || wrappedSize * 1.3;
+        const wrappedLines = Math.round((firstVerse?.getBoundingClientRect().height ?? text.scrollHeight) / verseLineHeight);
         if (wrappedLines > 1 && wrappedLines <= 3) {
           text.style.whiteSpace = "nowrap";
           text.style.fontSize = `${high}px`;
@@ -281,7 +283,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
               }
             }
           }
-          if (singleLineSize >= wrappedSize * 0.6) {
+          if (singleLineSize >= wrappedSize * 0.92) {
             text.style.fontSize = `${singleLineSize}px`;
             if (bibleHeading) fitBibleHeadingToSize(bibleHeading, singleLineSize);
           } else {
@@ -322,9 +324,9 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     fitAll();
     void document.fonts?.ready.then(fitAll);
     return () => observer.disconnect();
-  }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont]);
+  }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont, state.bibleFontSize]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? " bible-projection" : ""}${state.contentType === "personal" || liveIllustratedSong || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? ` bible-projection bible-size-${bibleFontSizeOf(state)}` : ""}${state.contentType === "personal" || liveIllustratedSong || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
     {standbyDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
     {standbyImageNotice && state.standbyNoticeImageDataUrl && <img className="standby-image-stage" src={state.standbyNoticeImageDataUrl} alt={state.standbyNoticeName ?? "Aviso de espera"} />}
     {standbyTextNotice && state.standbyNoticeText && <>
@@ -464,7 +466,35 @@ const PROJECTION_TRANSITIONS: Array<{ id: ProjectionTransition; title: string; d
   { id: "none", title: "Nenhuma", description: "Troca direta, sem efeito." },
 ];
 
-function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition, onSelectTransition }: {
+type BibleFontSize = ProjectionState["bibleFontSize"];
+
+const BIBLE_FONT_SIZES: Array<{ id: BibleFontSize; title: string; description: string; sample: number }> = [
+  { id: "compact", title: "Compacta", description: "Menor e com mais respiro. Boa para ler de perto ou em telas muito grandes.", sample: 15 },
+  { id: "medium", title: "Média", description: "Um pouco menor que o padrão, discreta e confortável.", sample: 18 },
+  { id: "balanced", title: "Padrão", description: "Equilibrada e profissional, legível de 1 m a 10 m.", sample: 21 },
+  { id: "large", title: "Grande", description: "Mais destaque para quem está mais longe.", sample: 25 },
+  { id: "xlarge", title: "Extra grande", description: "Máximo impacto, para leitura a 10 m ou mais em TV menor.", sample: 29 },
+];
+
+function bibleFontSizeOf(state: ProjectionState): BibleFontSize {
+  return state.bibleFontSize ?? "balanced";
+}
+
+function BibleFontSizePicker({ state, onSelect, compact = false }: { state: ProjectionState; onSelect: (size: BibleFontSize) => void; compact?: boolean }) {
+  const current = bibleFontSizeOf(state);
+  if (compact) {
+    return <div className="bible-size-quick" role="group" aria-label="Tamanho da fonte da Bíblia">
+      <span>Tamanho da fonte</span>
+      {BIBLE_FONT_SIZES.map((item) => <button key={item.id} type="button" className={current === item.id ? "selected" : ""} aria-pressed={current === item.id} title={`${item.title}: ${item.description}`} onClick={() => onSelect(item.id)}>{item.title}</button>)}
+    </div>;
+  }
+  return <div className="bible-size-grid">{BIBLE_FONT_SIZES.map((item) => { const selected = current === item.id; return <button key={item.id} type="button" className={`bible-size-choice${selected ? " selected" : ""}`} aria-pressed={selected} onClick={() => onSelect(item.id)} title={`Usar tamanho ${item.title}`}>
+    <span className="bible-size-sample" style={{ fontSize: `${item.sample}px` }} aria-hidden="true">Aa</span>
+    <strong>{item.title}</strong><small>{item.description}</small>{selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
+  </button>; })}</div>;
+}
+
+function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition, onSelectTransition, onSelectBibleFontSize }: {
   state: ProjectionState;
   notices: StandbyNoticeItem[];
   onSelectTheme: (source: ProjectionState["slideBackgroundSource"]) => void;
@@ -473,6 +503,7 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onCho
   onSetStandbyMode: (mode: ProjectionState["standbyMode"]) => void;
   onSetNoticePosition: (position: number, count: number) => void;
   onSelectTransition: (transition: ProjectionTransition) => void;
+  onSelectBibleFontSize: (size: BibleFontSize) => void;
 }) {
   const [noticePosition, setNoticePosition] = useState(state.standbyNoticePosition);
   const [noticeCount, setNoticeCount] = useState(state.standbyNoticeSlideCount);
@@ -505,6 +536,9 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onCho
         <span className={`transition-choice-sample sample-${item.id}`} aria-hidden="true" />
         <strong>{item.title}</strong><small>{item.description}</small>{selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
       </button>; })}</div>
+    </section>
+    <section className="templates-section bible-size-template-section"><div className="templates-section-title"><div><h3>Tamanho da fonte da Bíblia</h3><p>Vale só para a projeção de versículos; os louvores não mudam. O ajuste automático continua reduzindo versículos longos para nunca cortar o texto. A escolha fica salva e aparece na hora na projeção e na prévia.</p></div><span className="template-current">Ativo: {BIBLE_FONT_SIZES.find((item) => item.id === bibleFontSizeOf(state))?.title}</span></div>
+      <BibleFontSizePicker state={state} onSelect={onSelectBibleFontSize} />
     </section>
     <section className="templates-section standby-template-section"><div className="templates-section-title"><div><h3>Template da tela de espera</h3><p>Use a página inicial do desktop como Padrão, clique em um aviso da biblioteca abaixo ou salve um novo arquivo (PNG, JPG, PDF ou PPTX).</p></div><button className="personal-select-button" onClick={onChooseNotice}>Novo aviso (PNG/JPG/PDF/PPTX)</button></div>
       <div className="template-choice-row">
@@ -629,7 +663,7 @@ export function App() {
     songTitle: null, songMode: "text", illustratedImageUrl: null, slidePosition: null, slideCount: null, bibleBookId: null,
     bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
     personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null, backgroundDataUrl: null,
-    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push",
+    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push", bibleFontSize: "balanced",
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -1287,6 +1321,14 @@ export function App() {
     catch (reason) { setError(reason instanceof Error ? reason.message : "Não foi possível salvar o slide de espera."); }
   }
 
+  async function selectBibleFontSize(size: BibleFontSize) {
+    try {
+      setState(await window.projectionApp.setBibleFontSize(size));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível alterar o tamanho da fonte da Bíblia.");
+    }
+  }
+
   async function selectProjectionTransition(transition: ProjectionTransition) {
     try {
       setState(await window.projectionApp.setProjectionTransition(transition));
@@ -1663,6 +1705,7 @@ export function App() {
               {multiSelectionEnabled && <>
                 <span className="bible-multi-guidance" aria-live="polite">Selecione até 3 versículos <strong>({selectedMultiVerses.length} selecionados)</strong></span>
               </>}
+              <BibleFontSizePicker compact state={state} onSelect={(size) => { void selectBibleFontSize(size); }} />
             </div>
             <div className="bible-verse-list" aria-label="Versículos do capítulo" ref={bibleVerseListRef}>
               {(bibleChapter?.verses ?? []).map((verse) => <article className={`bible-verse${multiSelectionEnabled && selectedMultiVerses.length > 0 ? (selectedMultiVerses.includes(verse.verse) ? " selected" : "") : (verse.verse === selectedVerse ? " selected" : "")}`} data-verse={verse.verse} key={verse.verse} onClick={() => multiSelectionEnabled ? toggleMultiVerse(verse.verse) : chooseBibleVerse(verse.verse)} onDoubleClick={() => {
@@ -1699,6 +1742,7 @@ export function App() {
             onSetStandbyMode={(mode) => { void selectStandbyMode(mode); }}
             onSetNoticePosition={(position, count) => { void setNoticePosition(position, count); }}
             onSelectTransition={(transition) => { void selectProjectionTransition(transition); }}
+            onSelectBibleFontSize={(size) => { void selectBibleFontSize(size); }}
           />}
           {error && <p className="error-banner">{error}</p>}
         </section>
