@@ -921,6 +921,7 @@ export function App() {
       : selectedSong.slides.findIndex((slide) => slide.position === selectedPosition))
     : 0;
   const visibleSlides = selectedSong?.slides.slice(Math.max(0, selectedSlideIndex - 1), selectedSlideIndex + 2) ?? [];
+  const visibleIllustratedSlides = selectedSong?.illustratedSlides?.slice(Math.max(0, selectedSlideIndex - 1), selectedSlideIndex + 2) ?? [];
 
   useEffect(() => {
     if (projectionView) return;
@@ -1509,25 +1510,25 @@ export function App() {
                     )}
                   </div>
                   {showingIllustrated && selectedSong.illustratedSlides ? (
-                    <div className="illustrated-slide-grid" aria-label="Slides ilustrados do louvor">
-                      {selectedSong.illustratedSlides.map((slide) => {
+                    <div className="illustrated-slide-grid illustrated-slide-cascade" aria-label="Prévia em cascata dos slides ilustrados">
+                      {visibleIllustratedSlides.map((slide) => {
                         const isSelected = selectedPosition === slide.position;
                         const isLive = state.mode === "CONTENT" && state.contentType === "song" && state.songId === selectedSong.id && state.songMode === "illustrated" && state.slidePosition === slide.position;
                         return (
                           <div
                             key={slide.position}
-                            className={`illustrated-slide-card${isSelected ? " selected" : ""}${isLive ? " is-live" : ""}`}
+                            className={`illustrated-slide-card illustrated-cascade-${slide.position === selectedPosition ? "current" : slide.position < selectedPosition ? "previous" : "next"}${isSelected ? " selected" : ""}${isLive ? " is-live" : ""}`}
                             onClick={() => setSelectedPosition(slide.position)}
                             onDoubleClick={() => void projectSlide(slide.position, "illustrated")}
                           >
                             <div className="illustrated-slide-thumb">
                               <img src={slide.url} alt={`Slide ${slide.position}`} />
                               <span className="illustrated-slide-badge">Slide {slide.position}</span>
-                              <button
-                                className="illustrated-slide-play"
-                                aria-label={`Projetar slide ${slide.position}`}
-                                onClick={(event) => { event.stopPropagation(); setSelectedPosition(slide.position); void projectSlide(slide.position, "illustrated"); }}
-                              >▶</button>
+                              {isSelected && <button
+                                  className="illustrated-slide-play"
+                                  aria-label={`Projetar slide ${slide.position}`}
+                                  onClick={(event) => { event.stopPropagation(); setSelectedPosition(slide.position); void projectSlide(slide.position, "illustrated"); }}
+                                >▶</button>}
                             </div>
                           </div>
                         );
