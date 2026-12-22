@@ -257,13 +257,14 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       }
 
       const bibleFits = searchFit(Math.max(8, high * 0.22), high);
-      if (bibleHeading && bibleFits && text.querySelectorAll(".projected-verse").length === 1) {
+      const isBible = state.contentType === "bible";
+      if (isBible && bibleFits && text.querySelectorAll(".projected-verse").length === 1) {
         const wrappedSize = Number.parseFloat(text.style.fontSize) || high;
         const wrappedLines = Math.round(text.scrollHeight / (wrappedSize * 1.18));
         if (wrappedLines > 1 && wrappedLines <= 3) {
           text.style.whiteSpace = "nowrap";
           text.style.fontSize = `${high}px`;
-          fitBibleHeadingToSize(bibleHeading, high);
+          if (bibleHeading) fitBibleHeadingToSize(bibleHeading, high);
           let singleLineSize = high;
           if (!fits()) {
             singleLineSize = 0;
@@ -282,15 +283,15 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
           }
           if (singleLineSize >= wrappedSize * 0.6) {
             text.style.fontSize = `${singleLineSize}px`;
-            fitBibleHeadingToSize(bibleHeading, singleLineSize);
+            if (bibleHeading) fitBibleHeadingToSize(bibleHeading, singleLineSize);
           } else {
             text.style.removeProperty("white-space");
             text.style.fontSize = `${wrappedSize}px`;
-            fitBibleHeadingToSize(bibleHeading, wrappedSize);
+            if (bibleHeading) fitBibleHeadingToSize(bibleHeading, wrappedSize);
           }
         }
       }
-      if (!bibleFits && bibleHeading) {
+      if (!bibleFits && isBible) {
         let low = Math.max(8, high * 0.08);
         let hi = Math.max(8, high * 0.22);
         let best = low;
@@ -298,7 +299,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
         for (let attempt = 0; attempt < 10; attempt += 1) {
           const candidate = (low + hi) / 2;
           text.style.fontSize = `${candidate}px`;
-          fitBibleHeadingToSize(bibleHeading, candidate);
+          if (bibleHeading) fitBibleHeadingToSize(bibleHeading, candidate);
           if (fits()) {
             best = candidate;
             low = candidate;
@@ -307,7 +308,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
           }
         }
         text.style.fontSize = `${best}px`;
-        fitBibleHeadingToSize(bibleHeading, best);
+        if (bibleHeading) fitBibleHeadingToSize(bibleHeading, best);
       }
     };
 
@@ -340,6 +341,8 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       : live ? <>
       {state.contentType === "song" && state.songTitle
         ? <div className="projected-title-strip"><span>LOUVOR</span><strong ref={titleRef}>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
+        : state.contentType === "bible" && state.songTitle
+        ? <div className="projected-title-strip bible-strip"><span>BÍBLIA</span><strong ref={titleRef}>{state.songTitle}</strong></div>
         : state.songTitle && <div ref={headingRef} className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
         {state.songNumber !== null ? <>
           <span className="projected-song-prefix"><span className="projected-song-number">{String(state.songNumber).padStart(2, "0")}</span><span>-</span><span>{titleFirstWord}</span></span>

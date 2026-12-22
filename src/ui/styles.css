@@ -405,6 +405,9 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .song-end-marker > span { margin-right: 1.5%; }
 .song-end-rule { width: 100%; border-top: 2px dotted #ffe36aa6; }
 .projection-canvas.bible-projection { padding: 3.5% 3% 4%; }
+.projected-title-strip.bible-strip { width: calc(100% + 6%); margin: -3.5% -3% 1.5%; background: linear-gradient(180deg, #163a7a, #0a1f4d); }
+.projected-title-strip.bible-strip > span { color: #dbe6ff; letter-spacing: .08em; }
+.projected-title-strip.bible-strip > strong { font-size: clamp(11px, 9.6cqh, 180px); line-height: 1; }
 .bible-projection .projected-text { max-width: 100%; font-size: clamp(8px, 24cqh, 420px); line-height: 1.18; }
 .projected-verses { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .projected-verse { display: block; max-width: 100%; text-align: center; white-space: inherit; }
