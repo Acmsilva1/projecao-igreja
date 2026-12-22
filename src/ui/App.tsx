@@ -577,11 +577,13 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onCho
 function StanzaPreviewCard({
   slide,
   selected,
+  cascadePosition,
   onSelect,
   onProject,
 }: {
   slide: SongDetails["slides"][number];
   selected: boolean;
+  cascadePosition: "previous" | "current" | "next";
   onSelect: () => void;
   onProject: () => void;
 }) {
@@ -639,7 +641,7 @@ function StanzaPreviewCard({
 
   return <article
     ref={cardRef}
-    className={`stanza-card${selected ? " selected" : ""}`}
+    className={`stanza-card cascade-${cascadePosition}${selected ? " selected" : ""}`}
     onClick={onSelect}
     onDoubleClick={onProject}
     title="Clique para selecionar; dê dois cliques para projetar"
@@ -918,7 +920,7 @@ export function App() {
       ? (selectedSong.illustratedSlides ?? []).findIndex((slide) => slide.position === selectedPosition)
       : selectedSong.slides.findIndex((slide) => slide.position === selectedPosition))
     : 0;
-  const visibleSlides = selectedSong?.slides.slice(selectedSlideIndex, selectedSlideIndex + 1) ?? [];
+  const visibleSlides = selectedSong?.slides.slice(Math.max(0, selectedSlideIndex - 1), selectedSlideIndex + 2) ?? [];
 
   useEffect(() => {
     if (projectionView) return;
@@ -1533,7 +1535,7 @@ export function App() {
                     </div>
                   ) : (
                     <div className="stanza-list">
-                      {visibleSlides.map((slide) => <StanzaPreviewCard key={slide.position} slide={slide} selected={selectedPosition === slide.position} onSelect={() => setSelectedPosition(slide.position)} onProject={() => void projectSlide(slide.position, "text")} />)}
+                      {visibleSlides.map((slide) => <StanzaPreviewCard key={slide.position} slide={slide} selected={selectedPosition === slide.position} cascadePosition={slide.position === selectedPosition ? "current" : slide.position < selectedPosition ? "previous" : "next"} onSelect={() => setSelectedPosition(slide.position)} onProject={() => void projectSlide(slide.position, "text")} />)}
                     </div>
                   )}
                   <div className="stanza-pager" aria-label="Navegação dos slides">
