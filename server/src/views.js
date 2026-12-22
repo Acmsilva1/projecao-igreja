@@ -302,9 +302,9 @@ function chipsBar() {
     ).join("");
     return '<span class="chip-title">' + group.title + "</span>" + chips;
   });
-  return '<div class="chips-bar" data-chips><div class="chip-group chip-row-voices">' + groups[0] + '</div><div class="chip-group chip-row-marks">' + groups[1] + groups[2] + "</div>" + '<span class="chips-hint">Clique num item para inserir exatamente onde o cursor está parado na estrofe ativa (destacada).</span></div>';
+  return '<div class="chips-bar" data-chips><div class="chip-group chip-row-voices">' + groups[0] + '</div><div class="chip-group chip-row-marks">' + groups[1] + groups[2] + "</div>" + '<span class="chips-hint">Marcadores de voz vão ao fim da linha; os demais itens entram onde está o cursor.</span></div>';
   //
-  return '<div class="chips-bar" data-chips>' + groups + '<span class="chips-hint">Clique num item para inserir exatamente onde o cursor está parado na estrofe ativa (destacada).</span></div>';
+  return '<div class="chips-bar" data-chips>' + groups + '<span class="chips-hint">Marcadores de voz vão ao fim da linha; os demais itens entram onde está o cursor.</span></div>';
 }
 
 function editorMarkup(id) {
