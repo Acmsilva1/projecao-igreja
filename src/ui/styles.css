@@ -504,16 +504,43 @@ button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-o
 
 .projection-stage { position: relative; width: 100%; height: 100%; overflow: hidden; background: #050609; }
 .projection-stage-layer { position: absolute; inset: 0; }
-.projection-stage-layer.is-outgoing { z-index: 1; }
-.projection-stage-layer.is-incoming { z-index: 2; will-change: transform, opacity, clip-path; backface-visibility: hidden; }
-.projection-stage-layer.transition-push.is-incoming { animation: projection-push-in var(--projection-transition-ms, 340ms) cubic-bezier(.22, 1, .36, 1) both; }
-.projection-stage-layer.transition-push.is-outgoing { animation: projection-push-out var(--projection-transition-ms, 340ms) cubic-bezier(.22, 1, .36, 1) both; will-change: transform; }
-.projection-stage-layer.transition-push.from-previous.is-incoming { animation-name: projection-push-in-reverse; }
-.projection-stage-layer.transition-push.from-previous.is-outgoing { animation-name: projection-push-out-reverse; }
-.projection-stage-layer.transition-fade.is-incoming { animation: projection-fade-in var(--projection-transition-ms, 340ms) ease-out both; }
-.projection-stage-layer.transition-zoom.is-incoming { animation: projection-zoom-in var(--projection-transition-ms, 340ms) cubic-bezier(.22, 1, .36, 1) both; transform-origin: center; }
-.projection-stage-layer.transition-wipe.is-incoming { animation: projection-wipe-in var(--projection-transition-ms, 380ms) cubic-bezier(.4, 0, .2, 1) both; }
-.projection-stage-layer.transition-wipe.from-previous.is-incoming { animation-name: projection-wipe-in-reverse; }
+.projection-slide-body { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.projection-text-stage { position: relative; flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; overflow: hidden; }
+.projection-text-layer { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; flex-direction: column; }
+.projection-text-stage.is-animating > .projection-text-layer { position: absolute; inset: 0; }
+.projection-stage-layer.is-outgoing,
+.projection-text-layer.is-outgoing { z-index: 1; }
+.projection-stage-layer.is-incoming,
+.projection-text-layer.is-incoming { z-index: 2; will-change: transform, opacity, clip-path; backface-visibility: hidden; }
+.projection-stage-layer.transition-push.is-incoming,
+.projection-text-layer.transition-push.is-incoming { animation: projection-push-in var(--projection-transition-ms, 340ms) cubic-bezier(.22, 1, .36, 1) both; }
+.projection-stage-layer.transition-push.is-outgoing,
+.projection-text-layer.transition-push.is-outgoing { animation: projection-push-out var(--projection-transition-ms, 340ms) cubic-bezier(.22, 1, .36, 1) both; will-change: transform; }
+.projection-stage-layer.transition-push.from-previous.is-incoming,
+.projection-text-layer.transition-push.from-previous.is-incoming { animation-name: projection-push-in-reverse; }
+.projection-stage-layer.transition-push.from-previous.is-outgoing,
+.projection-text-layer.transition-push.from-previous.is-outgoing { animation-name: projection-push-out-reverse; }
+.projection-stage-layer.transition-fade.is-incoming,
+.projection-text-layer.transition-fade.is-incoming { animation: projection-fade-in var(--projection-transition-ms, 340ms) ease-out both; }
+.projection-stage-layer.transition-zoom.is-incoming,
+.projection-text-layer.transition-zoom.is-incoming { animation: projection-zoom-in var(--projection-transition-ms, 340ms) cubic-bezier(.22, 1, .36, 1) both; transform-origin: center; }
+.projection-stage-layer.transition-wipe.is-incoming,
+.projection-text-layer.transition-wipe.is-incoming { animation: projection-wipe-in var(--projection-transition-ms, 380ms) cubic-bezier(.4, 0, .2, 1) both; }
+.projection-stage-layer.transition-wipe.from-previous.is-incoming,
+.projection-text-layer.transition-wipe.from-previous.is-incoming { animation-name: projection-wipe-in-reverse; }
+/* No cabeçalho fixo as camadas de texto são transparentes: o texto anterior precisa sair antes de o novo aparecer. */
+.projection-text-layer.transition-fade.is-outgoing { animation: projection-text-fade-out var(--projection-transition-ms, 340ms) linear both; }
+.projection-text-layer.transition-fade.is-incoming { animation-name: projection-text-fade-in; }
+.projection-text-layer.transition-zoom.is-outgoing { animation: projection-text-zoom-out var(--projection-transition-ms, 340ms) linear both; }
+.projection-text-layer.transition-zoom.is-incoming { animation-name: projection-text-zoom-in; }
+.projection-text-layer.transition-wipe.is-outgoing { animation: projection-wipe-out var(--projection-transition-ms, 380ms) cubic-bezier(.4, 0, .2, 1) both; }
+.projection-text-layer.transition-wipe.from-previous.is-outgoing { animation-name: projection-wipe-out-reverse; }
+@keyframes projection-text-fade-out { 0% { opacity: 1; } 45%, 100% { opacity: 0; } }
+@keyframes projection-text-fade-in { 0%, 45% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes projection-text-zoom-out { 0% { opacity: 1; transform: scale3d(1, 1, 1); } 40%, 100% { opacity: 0; transform: scale3d(.96, .96, 1); } }
+@keyframes projection-text-zoom-in { 0%, 40% { opacity: 0; transform: scale3d(1.08, 1.08, 1); } 100% { opacity: 1; transform: scale3d(1, 1, 1); } }
+@keyframes projection-wipe-out { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
+@keyframes projection-wipe-out-reverse { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 100% 0 0); } }
 @keyframes projection-push-in { from { transform: translate3d(100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
 @keyframes projection-push-out { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-100%, 0, 0); } }
 @keyframes projection-push-in-reverse { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(0, 0, 0); } }
@@ -547,3 +574,20 @@ button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-o
 .bible-size-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: auto; }
 .bible-selection-tools .bible-size-quick > span { margin-right: 3px; color: #9298a8; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .bible-selection-tools .bible-size-quick button.selected { border-color: #6ea0ff; background: #2d5fb83d; color: #e6eeff; }
+
+/* Tamanho da fonte dos Louvores (independente da Bíblia). O Padrão não recebe classe e mantém o CSS original. */
+.projection-canvas.song-projection.song-size-compact .projected-text { font-size: clamp(8px, 6.4cqh, 170px); }
+.projection-canvas.song-projection.song-size-medium .projected-text { font-size: clamp(8px, 7cqh, 170px); }
+.projection-canvas.song-projection.song-size-large { padding-left: 3%; padding-right: 3%; }
+.projection-canvas.song-projection.song-size-large .projected-title-strip { width: calc(100% + 6%); margin-left: -3%; margin-right: -3%; }
+.projection-canvas.song-projection.song-size-large .projected-text { font-size: clamp(8px, 9cqh, 170px); }
+.projection-canvas.song-projection.song-size-xlarge { padding-left: 2.5%; padding-right: 2.5%; }
+.projection-canvas.song-projection.song-size-xlarge .projected-title-strip { width: calc(100% + 5%); margin-left: -2.5%; margin-right: -2.5%; }
+.projection-canvas.song-projection.song-size-xlarge .projected-text { font-size: clamp(8px, 10.5cqh, 170px); }
+.song-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; height: auto; min-height: 76px; flex: 0 0 auto; overflow: visible; }
+.song-detail-heading .song-size-quick { flex: 0 1 auto; justify-content: flex-end; margin-left: auto; gap: 4px; }
+.song-detail-heading .song-size-quick > span { color: #9298a8; font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.song-detail-heading .song-size-quick button { border: 1px solid #393e4c; border-radius: 6px; padding: 4px 6px; background: #1b1e28; color: #c3c6d1; font-size: 10px; white-space: nowrap; }
+.song-detail-heading .song-size-quick button.selected { border-color: #7770ec; background: #7770ec2b; color: #e8e7ff; }
+.workspace.projection-locked .library-panel .song-size-quick,
+.workspace.projection-locked .library-panel .bible-size-quick { pointer-events: auto; }

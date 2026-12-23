@@ -34,6 +34,7 @@ type ProjectionState = {
   projectionFont: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
   projectionTransition: "push" | "fade" | "zoom" | "wipe" | "none";
   bibleFontSize: "compact" | "medium" | "balanced" | "large" | "xlarge";
+  songFontSize: "compact" | "medium" | "balanced" | "large" | "xlarge";
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
@@ -117,6 +118,7 @@ interface Window {
     setProjectionFont: (font: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia") => Promise<ProjectionState>;
     setProjectionTransition: (transition: ProjectionState["projectionTransition"]) => Promise<ProjectionState>;
     setBibleFontSize: (size: ProjectionState["bibleFontSize"]) => Promise<ProjectionState>;
+    setSongFontSize: (size: ProjectionState["songFontSize"]) => Promise<ProjectionState>;
     getSyncStatus: () => Promise<SyncStatusInfo>;
     retrySync: () => Promise<SyncStatusInfo>;
     downloadAppUpdate: () => Promise<SyncStatusInfo>;

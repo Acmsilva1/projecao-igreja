@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import packageInfo from "../../package.json";
 import appIconUrl from "../../build/icon.png";
 import { PersonalSlidesPanel } from "./PersonalSlidesPanel";
@@ -122,7 +122,7 @@ function SongTextContent({ text, projected = false }: { text: string; projected?
   </span>;
 }
 
-function ProjectionCanvas({ state }: { state: ProjectionState }) {
+function ProjectionCanvas({ state, textLayers }: { state: ProjectionState; textLayers?: ReactNode }) {
   const liveIllustratedSong = state.mode === "CONTENT" && state.contentType === "song" && state.songMode === "illustrated" && Boolean(state.illustratedImageUrl);
   const live = state.mode === "CONTENT" && (state.contentType === "personal" ? Boolean(state.personalPresentationId) : liveIllustratedSong ? true : Boolean(state.text));
   const standbyNotice = !live && state.mode === "STANDBY" && state.standbyMode === "notice" && state.standbyNoticeId && state.standbyNoticeFormat;
@@ -137,14 +137,11 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLElement>(null);
   const headingRef = useRef<HTMLDivElement>(null);
-  const textRef = useRef<HTMLParagraphElement>(null);
-  let bibleHeadingMaxSize = 0;
 
   useLayoutEffect(() => {
     if (!live || liveIllustratedSong) return;
     const canvas = canvasRef.current;
-    const text = textRef.current;
-    if (!canvas || !text) return;
+    if (!canvas) return;
 
     const fitTitle = () => {
       const title = titleRef.current;
@@ -190,6 +187,60 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       title.style.fontSize = `${wrapBest}px`;
     };
 
+    const fitAll = () => {
+      fitTitle();
+    };
+
+    const observer = new ResizeObserver(fitAll);
+    observer.observe(canvas);
+    fitAll();
+    void document.fonts?.ready.then(fitAll);
+    return () => observer.disconnect();
+  }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont, state.bibleFontSize, state.songFontSize]);
+
+  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? ` bible-projection bible-size-${bibleFontSizeOf(state)}` : ""}${songSizeClass(state, liveIllustratedSong)}${state.contentType === "personal" || liveIllustratedSong || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
+    {standbyDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
+    {standbyImageNotice && state.standbyNoticeImageDataUrl && <img className="standby-image-stage" src={state.standbyNoticeImageDataUrl} alt={state.standbyNoticeName ?? "Aviso de espera"} />}
+    {standbyTextNotice && state.standbyNoticeText && <>
+      <div className="standby-text-stage">
+        {state.standbyNoticeName && <div className="standby-text-heading">{state.standbyNoticeName}</div>}
+        <p className={`standby-text-body${state.standbyNoticeText.length > 180 ? " is-long" : ""}`}>{state.standbyNoticeText}</p>
+      </div>
+      {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
+    </>}
+    {liveIllustratedSong && state.illustratedImageUrl
+      ? <img className="illustrated-slide-stage" src={state.illustratedImageUrl} alt="" />
+      : live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
+      ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
+      : live ? <>
+      {state.contentType === "song" && state.songTitle
+        ? <div className="projected-title-strip"><span>LOUVOR</span><strong ref={titleRef}>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
+        : state.contentType === "bible" && state.songTitle
+        ? <div className="projected-title-strip bible-strip"><span>BÍBLIA</span><strong ref={titleRef}>{state.songTitle}</strong></div>
+        : state.songTitle && <div ref={headingRef} className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
+        {state.songNumber !== null ? <>
+          <span className="projected-song-prefix"><span className="projected-song-number">{String(state.songNumber).padStart(2, "0")}</span><span>-</span><span>{titleFirstWord}</span></span>
+          {titleRemainder && <strong>{titleRemainder}</strong>}
+        </> : <strong>{state.songTitle}</strong>}
+      </div>}
+      {textLayers ?? <ProjectedSlideBody state={state} />}
+      {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
+    </> : null}
+  </div>;
+}
+
+function ProjectedSlideBody({ state }: { state: ProjectionState }) {
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLDivElement & HTMLParagraphElement>(null);
+  let bibleHeadingMaxSize = 0;
+
+  useLayoutEffect(() => {
+    const body = canvasRef.current;
+    const canvas = body?.closest<HTMLElement>(".projection-canvas") ?? body;
+    const text = textRef.current;
+    if (!canvas || !text) return;
+
     const fitBibleHeadingToSize = (heading: HTMLDivElement, targetSize: number) => {
       targetSize = Math.min(targetSize, bibleHeadingMaxSize || targetSize);
       heading.style.fontSize = `${targetSize}px`;
@@ -211,7 +262,7 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
     };
 
     const fitText = () => {
-      const bibleHeading = state.contentType === "bible" ? headingRef.current : null;
+      const bibleHeading = state.contentType === "bible" ? (headingRef.current ?? canvas.querySelector<HTMLDivElement>(".projected-heading.bible-reference")) : null;
       if (bibleHeading) {
         bibleHeading.style.removeProperty("font-size");
         bibleHeadingMaxSize = Number.parseFloat(getComputedStyle(bibleHeading).fontSize) || 0;
@@ -314,43 +365,14 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
       }
     };
 
-    const fitAll = () => {
-      fitTitle();
-      fitText();
-    };
-
-    const observer = new ResizeObserver(fitAll);
+    const observer = new ResizeObserver(fitText);
     observer.observe(canvas);
-    fitAll();
-    void document.fonts?.ready.then(fitAll);
+    fitText();
+    void document.fonts?.ready.then(fitText);
     return () => observer.disconnect();
-  }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont, state.bibleFontSize]);
+  }, [state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont, state.bibleFontSize, state.songFontSize]);
 
-  return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? ` bible-projection bible-size-${bibleFontSizeOf(state)}` : ""}${state.contentType === "personal" || liveIllustratedSong || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
-    {standbyDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
-    {standbyImageNotice && state.standbyNoticeImageDataUrl && <img className="standby-image-stage" src={state.standbyNoticeImageDataUrl} alt={state.standbyNoticeName ?? "Aviso de espera"} />}
-    {standbyTextNotice && state.standbyNoticeText && <>
-      <div className="standby-text-stage">
-        {state.standbyNoticeName && <div className="standby-text-heading">{state.standbyNoticeName}</div>}
-        <p className={`standby-text-body${state.standbyNoticeText.length > 180 ? " is-long" : ""}`}>{state.standbyNoticeText}</p>
-      </div>
-      {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
-    </>}
-    {liveIllustratedSong && state.illustratedImageUrl
-      ? <img className="illustrated-slide-stage" src={state.illustratedImageUrl} alt="" />
-      : live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
-      ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
-      : live ? <>
-      {state.contentType === "song" && state.songTitle
-        ? <div className="projected-title-strip"><span>LOUVOR</span><strong ref={titleRef}>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
-        : state.contentType === "bible" && state.songTitle
-        ? <div className="projected-title-strip bible-strip"><span>BÍBLIA</span><strong ref={titleRef}>{state.songTitle}</strong></div>
-        : state.songTitle && <div ref={headingRef} className={`projected-heading${state.contentType === "bible" ? " bible-reference" : ""}`}>
-        {state.songNumber !== null ? <>
-          <span className="projected-song-prefix"><span className="projected-song-number">{String(state.songNumber).padStart(2, "0")}</span><span>-</span><span>{titleFirstWord}</span></span>
-          {titleRemainder && <strong>{titleRemainder}</strong>}
-        </> : <strong>{state.songTitle}</strong>}
-      </div>}
+  return <div ref={canvasRef} className="projection-slide-body">
       {state.contentType === "bible" ? <div ref={textRef} className="projected-text projected-verses">
         {state.text.split("\n").map((line, index) => {
           const match = /^(\d+)\.\s*(.*)$/.exec(line);
@@ -363,8 +385,6 @@ function ProjectionCanvas({ state }: { state: ProjectionState }) {
         <span>Fim</span>
         <div className="song-end-rule" />
       </div>}
-      {state.brandWatermarkDataUrl && <img className="projection-watermark" src={state.brandWatermarkDataUrl} alt="Igreja Cristã Maranata" />}
-    </> : null}
   </div>;
 }
 
@@ -382,6 +402,12 @@ type StageLayer = {
 };
 
 const PROJECTION_TRANSITION_MS = 360;
+
+function isHeaderTextSlide(state: ProjectionState) {
+  if (state.mode !== "CONTENT" || !state.text) return false;
+  if (state.contentType === "bible") return true;
+  return state.contentType === "song" && !(state.songMode === "illustrated" && Boolean(state.illustratedImageUrl));
+}
 
 function projectionSlideKeys(state: ProjectionState) {
   const live = state.mode === "CONTENT";
@@ -447,6 +473,25 @@ function ProjectionStage({ state }: { state: ProjectionState }) {
 
   useEffect(() => () => { if (timerRef.current !== null) window.clearTimeout(timerRef.current); }, []);
 
+  const topLayer = [...layers].reverse().find((layer) => layer.phase !== "outgoing") ?? layers[layers.length - 1];
+  const fixedHeader = layers.every((layer) => isHeaderTextSlide(layer.state));
+  if (fixedHeader) {
+    const animating = layers.some((layer) => layer.phase !== "static");
+    return <div className="projection-stage">
+      <div className="projection-stage-layer">
+        <ProjectionCanvas state={topLayer.state} textLayers={<div className={"projection-text-stage" + (animating ? " is-animating" : "")}>
+          {layers.map((layer) => <div
+            key={layer.key}
+            className={"projection-text-layer" + (layer.phase === "static" ? "" : " is-" + layer.phase + " transition-" + layer.transition + (layer.direction === -1 ? " from-previous" : ""))}
+            aria-hidden={layer.phase === "outgoing" ? true : undefined}
+          >
+            <ProjectedSlideBody state={layer.state} />
+          </div>)}
+        </div>} />
+      </div>
+    </div>;
+  }
+
   return <div className="projection-stage">
     {layers.map((layer) => <div
       key={layer.key}
@@ -494,7 +539,43 @@ function BibleFontSizePicker({ state, onSelect, compact = false }: { state: Proj
   </button>; })}</div>;
 }
 
-function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition, onSelectTransition, onSelectBibleFontSize }: {
+
+type SongFontSize = ProjectionState["songFontSize"];
+
+const SONG_FONT_SIZES: Array<{ id: SongFontSize; title: string; description: string; sample: number }> = [
+  { id: "compact", title: "Compacta", description: "Menor que o padrão, com a letra mais discreta.", sample: 15 },
+  { id: "medium", title: "Média", description: "Um pouco menor que o padrão.", sample: 18 },
+  { id: "balanced", title: "Padrão", description: "Tamanho original do aplicativo, com o ajuste automático de sempre.", sample: 21 },
+  { id: "large", title: "Grande", description: "Maior que o padrão quando a estrofe tem espaço sobrando.", sample: 25 },
+  { id: "xlarge", title: "Extra grande", description: "Maior tamanho, para quem está mais longe.", sample: 29 },
+];
+
+function songFontSizeOf(state: ProjectionState): SongFontSize {
+  return state.songFontSize ?? "balanced";
+}
+
+// Padrão não recebe classe: o louvor em texto fica 100% igual ao app original.
+function songSizeClass(state: ProjectionState, illustrated: boolean) {
+  const size = songFontSizeOf(state);
+  if (state.contentType !== "song" || illustrated || size === "balanced") return "";
+  return ` song-projection song-size-${size}`;
+}
+
+function SongFontSizePicker({ state, onSelect, compact = false }: { state: ProjectionState; onSelect: (size: SongFontSize) => void; compact?: boolean }) {
+  const current = songFontSizeOf(state);
+  if (compact) {
+    return <div className="bible-size-quick song-size-quick" role="group" aria-label="Tamanho da fonte dos Louvores">
+      <span>Tamanho da fonte</span>
+      {SONG_FONT_SIZES.map((item) => <button key={item.id} type="button" className={current === item.id ? "selected" : ""} aria-pressed={current === item.id} title={`${item.title}: ${item.description}`} onClick={() => onSelect(item.id)}>{item.title}</button>)}
+    </div>;
+  }
+  return <div className="bible-size-grid song-size-grid">{SONG_FONT_SIZES.map((item) => { const selected = current === item.id; return <button key={item.id} type="button" className={`bible-size-choice song-size-choice${selected ? " selected" : ""}`} aria-pressed={selected} onClick={() => onSelect(item.id)} title={`Usar tamanho ${item.title}`}>
+    <span className="bible-size-sample song-size-sample" style={{ fontSize: `${item.sample}px` }} aria-hidden="true">Aa</span>
+    <strong>{item.title}</strong><small>{item.description}</small>{selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
+  </button>; })}</div>;
+}
+
+function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition, onSelectTransition, onSelectBibleFontSize, onSelectSongFontSize }: {
   state: ProjectionState;
   notices: StandbyNoticeItem[];
   onSelectTheme: (source: ProjectionState["slideBackgroundSource"]) => void;
@@ -504,6 +585,7 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onCho
   onSetNoticePosition: (position: number, count: number) => void;
   onSelectTransition: (transition: ProjectionTransition) => void;
   onSelectBibleFontSize: (size: BibleFontSize) => void;
+  onSelectSongFontSize: (size: SongFontSize) => void;
 }) {
   const [noticePosition, setNoticePosition] = useState(state.standbyNoticePosition);
   const [noticeCount, setNoticeCount] = useState(state.standbyNoticeSlideCount);
@@ -539,6 +621,9 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectDbNotice, onCho
     </section>
     <section className="templates-section bible-size-template-section"><div className="templates-section-title"><div><h3>Tamanho da fonte da Bíblia</h3><p>Vale só para a projeção de versículos; os louvores não mudam. O ajuste automático continua reduzindo versículos longos para nunca cortar o texto. A escolha fica salva e aparece na hora na projeção e na prévia.</p></div><span className="template-current">Ativo: {BIBLE_FONT_SIZES.find((item) => item.id === bibleFontSizeOf(state))?.title}</span></div>
       <BibleFontSizePicker state={state} onSelect={onSelectBibleFontSize} />
+    </section>
+    <section className="templates-section song-size-template-section"><div className="templates-section-title"><div><h3>Tamanho da fonte dos Louvores</h3><p>Vale só para louvores projetados em texto; a Bíblia e os slides infantis ilustrados não mudam. No Padrão, o louvor segue exatamente o tamanho original do aplicativo. O ajuste automático continua reduzindo estrofes longas para nunca cortar o texto. A escolha fica salva e aparece na hora na projeção e na prévia.</p></div><span className="template-current">Ativo: {SONG_FONT_SIZES.find((item) => item.id === songFontSizeOf(state))?.title}</span></div>
+      <SongFontSizePicker state={state} onSelect={onSelectSongFontSize} />
     </section>
     <section className="templates-section standby-template-section"><div className="templates-section-title"><div><h3>Template da tela de espera</h3><p>Use a página inicial do desktop como Padrão, clique em um aviso da biblioteca abaixo ou salve um novo arquivo (PNG, JPG, PDF ou PPTX).</p></div><button className="personal-select-button" onClick={onChooseNotice}>Novo aviso (PNG/JPG/PDF/PPTX)</button></div>
       <div className="template-choice-row">
@@ -665,7 +750,7 @@ export function App() {
     songTitle: null, songMode: "text", illustratedImageUrl: null, slidePosition: null, slideCount: null, bibleBookId: null,
     bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
     personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null, backgroundDataUrl: null,
-    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push", bibleFontSize: "balanced",
+    backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push", bibleFontSize: "balanced", songFontSize: "balanced",
     songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
   });
   const [bootstrap, setBootstrap] = useState<Bootstrap | null>(null);
@@ -1332,6 +1417,14 @@ export function App() {
     }
   }
 
+  async function selectSongFontSize(size: SongFontSize) {
+    try {
+      setState(await window.projectionApp.setSongFontSize(size));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível alterar o tamanho da fonte dos Louvores.");
+    }
+  }
+
   async function selectProjectionTransition(transition: ProjectionTransition) {
     try {
       setState(await window.projectionApp.setProjectionTransition(transition));
@@ -1508,6 +1601,7 @@ export function App() {
                         {showingIllustrated ? "Modo texto" : "Modo ilustrado"}
                       </button>
                     )}
+                    {!showingIllustrated && <SongFontSizePicker compact state={state} onSelect={(size) => { void selectSongFontSize(size); }} />}
                   </div>
                   {showingIllustrated && selectedSong.illustratedSlides ? (
                     <div className="illustrated-slide-grid illustrated-slide-cascade" aria-label="Prévia em cascata dos slides ilustrados">
@@ -1747,6 +1841,7 @@ export function App() {
             onSetNoticePosition={(position, count) => { void setNoticePosition(position, count); }}
             onSelectTransition={(transition) => { void selectProjectionTransition(transition); }}
             onSelectBibleFontSize={(size) => { void selectBibleFontSize(size); }}
+            onSelectSongFontSize={(size) => { void selectSongFontSize(size); }}
           />}
           {error && <p className="error-banner">{error}</p>}
         </section>

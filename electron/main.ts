@@ -28,6 +28,7 @@ type StandbyMode = "wallpaper" | "notice";
 type ProjectionFont = "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
 type ProjectionTransition = "push" | "fade" | "zoom" | "wipe" | "none";
 type BibleFontSize = "compact" | "medium" | "balanced" | "large" | "xlarge";
+type SongFontSize = "compact" | "medium" | "balanced" | "large" | "xlarge";
 type PersonalPresentationFormat = "pdf" | "pptx";
 type StandbyNoticeFormat = "pdf" | "pptx" | "image" | "text";
 type StandbyNoticeSource = "db" | "local";
@@ -77,6 +78,7 @@ type ProjectionState = {
   projectionFont: ProjectionFont;
   projectionTransition: ProjectionTransition;
   bibleFontSize: BibleFontSize;
+  songFontSize: SongFontSize;
   songBackgroundDataUrl: string | null;
   brandWatermarkDataUrl: string | null;
 };
@@ -97,7 +99,7 @@ let projectionState: ProjectionState = {
   songTitle: null, songMode: "text", illustratedImageUrl: null, slidePosition: null, slideCount: null,
   bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
   personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null,
-  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push", bibleFontSize: "balanced",
+  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push", bibleFontSize: "balanced", songFontSize: "balanced",
   songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
 };
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -419,6 +421,12 @@ function readProjectionTransition(): ProjectionTransition {
 
 function readBibleFontSize(): BibleFontSize {
   const size = readSetting("bible_font_size");
+  if (size === "compact" || size === "medium" || size === "balanced" || size === "large" || size === "xlarge") return size;
+  return "balanced";
+}
+
+function readSongFontSize(): SongFontSize {
+  const size = readSetting("song_font_size");
   if (size === "compact" || size === "medium" || size === "balanced" || size === "large" || size === "xlarge") return size;
   return "balanced";
 }
@@ -1313,6 +1321,15 @@ function registerIpc() {
     return projectionState;
   });
 
+  ipcMain.handle("settings:setSongFontSize", (event, size: unknown) => {
+    assertOperator(event);
+    if (size !== "compact" && size !== "medium" && size !== "balanced" && size !== "large" && size !== "xlarge") throw new Error("Tamanho de fonte dos Louvores inválido");
+    writeSetting("song_font_size", size);
+    projectionState = { ...projectionState, songFontSize: size };
+    broadcastProjection();
+    return projectionState;
+  });
+
   ipcMain.handle("settings:setProjectionTransition", (event, transition: unknown) => {
     assertOperator(event);
     if (transition !== "push" && transition !== "fade" && transition !== "zoom" && transition !== "wipe" && transition !== "none") throw new Error("Transição de slide inválida");
@@ -1372,6 +1389,7 @@ app.whenReady().then(async () => {
   projectionState.projectionFont = readProjectionFont();
   projectionState.projectionTransition = readProjectionTransition();
   projectionState.bibleFontSize = readBibleFontSize();
+  projectionState.songFontSize = readSongFontSize();
   registerIpc();
   createOperatorWindow();
   createProjectionWindow();
