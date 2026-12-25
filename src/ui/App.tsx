@@ -2,6 +2,17 @@ import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState,
 import packageInfo from "../../package.json";
 import appIconUrl from "../../build/icon.png";
 import { PersonalSlidesPanel } from "./PersonalSlidesPanel";
+import {
+  addBiblePlaylistItem,
+  canProjectBibleFromPlaylist,
+  createBiblePlaylistItem,
+  formatBibleReference,
+  isLiveBibleChapter,
+  rememberBiblePosition,
+  removeBiblePlaylistItem,
+  versesToProject,
+  type BiblePlaylistItem,
+} from "./biblePlaylist";
 import type { PersonalPresentation } from "./PersonalSlideRenderer";
 
 const PersonalSlideRenderer = lazy(() => import("./PersonalSlideRenderer").then((module) => ({ default: module.PersonalSlideRenderer })));
@@ -785,6 +796,12 @@ export function App() {
   const [draftVerse, setDraftVerse] = useState("1");
   const [multiSelectionEnabled, setMultiSelectionEnabled] = useState(false);
   const [selectedMultiVerses, setSelectedMultiVerses] = useState<number[]>([]);
+  const [biblePlaylist, setBiblePlaylist] = useState<BiblePlaylistItem[]>([]);
+  const [selectedBiblePlaylistId, setSelectedBiblePlaylistId] = useState<string | null>(null);
+  const [liveBibleItemId, setLiveBibleItemId] = useState<string | null>(null);
+  const liveBibleItemIdRef = useRef<string | null>(null);
+  const biblePanelFollowsLiveRef = useRef(true);
+  const lastLiveBibleKeyRef = useRef("");
   const [error, setError] = useState("");
   const [syncStatus, setSyncStatus] = useState<SyncStatusInfo | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
@@ -880,7 +897,17 @@ export function App() {
   }, [projectionView, state.contentType, state.songId, state.slidePosition, selectedSong?.id]);
 
   useEffect(() => {
-    if (projectionView || state.mode !== "CONTENT" || state.contentType !== "bible" || !state.bibleBookId || state.bibleChapter == null || state.bibleStartVerse == null) return;
+    if (projectionView) return;
+    if (state.mode !== "CONTENT" || state.contentType !== "bible" || !state.bibleBookId || state.bibleChapter == null || state.bibleStartVerse == null) {
+      lastLiveBibleKeyRef.current = "";
+      return;
+    }
+    const key = `${state.bibleBookId}:${state.bibleChapter}:${state.bibleVerseNumbers.join(",")}`;
+    if (lastLiveBibleKeyRef.current === key) return;
+    lastLiveBibleKeyRef.current = key;
+    const liveItemId = liveBibleItemIdRef.current;
+    if (liveItemId) setBiblePlaylist((current) => rememberBiblePosition(current, liveItemId, state.bibleVerseNumbers));
+    if (!biblePanelFollowsLiveRef.current) return;
     if (selectedBookId !== state.bibleBookId) {
       setSelectedBookId(state.bibleBookId);
     }
@@ -893,7 +920,7 @@ export function App() {
     const count = Math.max(1, Math.min(3, state.bibleVerseNumbers.length)) as 1 | 2 | 3;
     setMultiSelectionEnabled(count > 1);
     setSelectedMultiVerses(state.bibleVerseNumbers);
-  }, [projectionView, state.mode, state.contentType, state.bibleBookId, state.bibleChapter, state.bibleStartVerse, state.bibleVerseNumbers.join(","), selectedBookId, chapterNumber]);
+  }, [projectionView, state.mode, state.contentType, state.bibleBookId, state.bibleChapter, state.bibleStartVerse, state.bibleVerseNumbers.join(",")]);
 
   useEffect(() => {
     if (projectionView || !syncStatus?.lastSyncAt) return;
@@ -955,7 +982,9 @@ export function App() {
   const bibleSingleProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length === 1;
   const bibleMultiProjection = projectionLocked && state.contentType === "bible" && state.bibleVerseNumbers.length > 1;
   const bibleMultiSelectionStatic = (libraryMode === "bible" && multiSelectionEnabled) || bibleMultiProjection;
-  const bibleFiltersLocked = projectionLocked && state.contentType === "bible";
+  const bibleFiltersLocked = false;
+  const bibleLiveActive = projectionLocked && state.contentType === "bible";
+  const biblePanelShowsLiveChapter = isLiveBibleChapter(state, bibleChapter?.book.id, bibleChapter?.chapter);
   const bibleBooks = bootstrap?.books ?? [];
   const selectedBook = bibleBooks.find((book) => book.id === selectedBookId) ?? null;
   const selectedBookName = selectedBook?.name ?? "";
@@ -991,7 +1020,7 @@ export function App() {
     setBookFilterFocused(false);
     setBookDropdownOpen(false);
   };
-  const operatorPanelLocked = songScreenLocked || (libraryMode === "bible" && bibleMultiProjection);
+  const operatorPanelLocked = songScreenLocked;
   const personalSelectionBlocked = songProjectionActive || personalProjectionActive;
   const personalProjectionBlocked = projectionLocked && !personalProjectionActive;
   const showingIllustrated = Boolean(
@@ -1092,7 +1121,7 @@ export function App() {
         void window.projectionApp.standby();
         return;
       }
-      if (bibleMultiSelectionStatic && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+      if (bibleMultiSelectionStatic && !bibleLiveActive && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
         const target = event.target;
         if (target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']")) return;
         event.preventDefault();
@@ -1122,7 +1151,7 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeyboard);
     return () => window.removeEventListener("keydown", handleKeyboard);
-  }, [selectedSong, selectedPosition, songViewMode, state.mode, state.contentType, state.songId, state.bibleVerseNumbers.join(","), libraryMode, multiSelectionEnabled, bibleMultiSelectionStatic, fontModalOpen, closeConfirmationOpen]);
+  }, [selectedSong, selectedPosition, songViewMode, state.mode, state.contentType, state.songId, state.bibleVerseNumbers.join(","), libraryMode, multiSelectionEnabled, bibleMultiSelectionStatic, bibleLiveActive, fontModalOpen, closeConfirmationOpen]);
 
   async function prepareSongMode(song: SongDetails): Promise<{ song: SongDetails; mode: "text" | "illustrated" }> {
     if (!song.isIllustrated || !song.illustratedSlides?.length) {
@@ -1216,6 +1245,94 @@ export function App() {
     setToastMessage(message);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToastMessage(""), 2000);
+  }
+
+  function bibleSelectionVerses(startVerse: number) {
+    return multiSelectionEnabled && selectedMultiVerses.length > 0
+      ? [...selectedMultiVerses].sort((a, b) => a - b)
+      : [startVerse];
+  }
+
+  function addBibleReferenceToPlaylist(startVerse: number) {
+    if (!bibleChapter) return;
+    const verses = bibleSelectionVerses(startVerse);
+    if (verses.some((verse) => verse < 1 || verse > bibleChapter.verses.length)) return;
+    const item = createBiblePlaylistItem(bibleChapter.book.id, bibleChapter.book.name, bibleChapter.chapter, verses);
+    setBiblePlaylist((current) => addBiblePlaylistItem(current, item));
+    setSelectedBiblePlaylistId(item.id);
+    showToast(`${formatBibleReference(item.bookName, item.chapter, item.verseNumbers)} adicionado à lista.`);
+  }
+
+  function previewBiblePlaylistItem(item: BiblePlaylistItem) {
+    biblePanelFollowsLiveRef.current = false;
+    setSelectedBiblePlaylistId(item.id);
+    const verses = versesToProject(item);
+    if (selectedBookId !== item.bookId) setSelectedBookId(item.bookId);
+    setBookQuery(item.bookName);
+    if (chapterNumber !== item.chapter) {
+      setChapterNumber(item.chapter);
+      setDraftChapterNumber(String(item.chapter));
+    }
+    setSelectedVerse(verses[0] ?? 1);
+    setDraftVerse(String(verses[0] ?? 1));
+    setMultiSelectionEnabled(verses.length > 1);
+    setSelectedMultiVerses(verses.length > 1 ? verses : []);
+  }
+
+  async function projectBiblePlaylistItem(item: BiblePlaylistItem) {
+    if (!canProjectBibleFromPlaylist(state)) {
+      showToast(state.contentType === "song"
+        ? "Há um louvor projetado. Volte ao lobby (Esc) para projetar a Bíblia."
+        : "Há outra projeção ativa. Pressione Esc para voltar ao lobby.");
+      return;
+    }
+    biblePanelFollowsLiveRef.current = true;
+    liveBibleItemIdRef.current = item.id;
+    setLiveBibleItemId(item.id);
+    setSelectedBiblePlaylistId(item.id);
+    const verses = versesToProject(item);
+    if (selectedBookId !== item.bookId) setSelectedBookId(item.bookId);
+    setBookQuery(item.bookName);
+    if (chapterNumber !== item.chapter) {
+      setChapterNumber(item.chapter);
+      setDraftChapterNumber(String(item.chapter));
+    }
+    setSelectedVerse(verses[0] ?? 1);
+    setDraftVerse(String(verses[0] ?? 1));
+    setMultiSelectionEnabled(verses.length > 1);
+    setSelectedMultiVerses(verses.length > 1 ? verses : []);
+    try {
+      await window.projectionApp.showBibleVerses(item.bookId, item.chapter, verses);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível projetar esta passagem.");
+    }
+  }
+
+  function removeBiblePlaylistEntry(id: string) {
+    setBiblePlaylist((current) => removeBiblePlaylistItem(current, id));
+    if (selectedBiblePlaylistId === id) setSelectedBiblePlaylistId(null);
+    if (liveBibleItemIdRef.current === id) {
+      liveBibleItemIdRef.current = null;
+      setLiveBibleItemId(null);
+    }
+  }
+
+  function clearBiblePlaylist() {
+    setBiblePlaylist([]);
+    setSelectedBiblePlaylistId(null);
+    liveBibleItemIdRef.current = null;
+    setLiveBibleItemId(null);
+  }
+
+  async function goToLiveBibleVerse(verse: number) {
+    if (!bibleChapter || !biblePanelShowsLiveChapter) return;
+    if (verse < 1 || verse > bibleChapter.verses.length) return;
+    chooseBibleVerse(verse);
+    try {
+      await window.projectionApp.showBibleVerses(bibleChapter.book.id, bibleChapter.chapter, [verse]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível trocar o versículo.");
+    }
   }
 
   async function projectBibleVerse(startVerse: number, replaceSingleLiveVerse = false) {
@@ -1343,6 +1460,7 @@ export function App() {
   }
 
   function applyBibleBook(bookId: string) {
+    biblePanelFollowsLiveRef.current = false;
     setSelectedBookId(bookId);
     setChapterNumber(1);
     setDraftChapterNumber("1");
@@ -1514,6 +1632,24 @@ export function App() {
       </aside>}
       <div className={`workspace${operatorPanelLocked ? " projection-locked" : ""}`}>
         <aside className="sidebar">
+          {libraryMode === "bible" && <>
+          <div className="playlist-heading"><div><p className="section-label">SEQUÊNCIA</p><h2>Lista de reprodução</h2></div><span className="playlist-heading-trailing"><button className="playlist-clear" disabled={biblePlaylist.length === 0} onClick={clearBiblePlaylist} title="Apagar todas as referências da lista (a projeção continua no ar)">Limpar</button><span className="playlist-count">{biblePlaylist.length}</span></span></div>
+          <div className="playlist-list" aria-label="Lista de reprodução de versículos">
+              {biblePlaylist.map((item, index) => {
+                const isLiveItem = bibleLiveActive && liveBibleItemId === item.id;
+                const remembered = versesToProject(item);
+                const moved = remembered.join(",") !== item.verseNumbers.join(",");
+                return <div className={`playlist-item bible-playlist-item${selectedBiblePlaylistId === item.id ? " selected" : ""}${isLiveItem ? " is-live" : ""}`} key={item.id} onClick={() => previewBiblePlaylistItem(item)} onDoubleClick={() => { if (document.activeElement instanceof HTMLElement && document.activeElement.classList.contains("bible-queue-project")) document.activeElement.blur(); void projectBiblePlaylistItem(item); }} title="Um clique mostra no painel · dois cliques projetam">
+                  <span className="playlist-index">{String(index + 1).padStart(2, "0")}</span>
+                  <span className="playlist-copy"><strong>{formatBibleReference(item.bookName, item.chapter, item.verseNumbers)}</strong><small>{isLiveItem ? "No ar" : moved ? `Parou em ${item.chapter}:${remembered.join(",")}` : "Dois cliques ou ▶ para projetar"}</small></span>
+                  <button className={`song-queue-project bible-queue-project${isLiveItem ? " is-live" : ""}`} aria-pressed={isLiveItem} aria-label={`Projetar ${formatBibleReference(item.bookName, item.chapter, remembered)}`} title="Projetar esta referência" onClick={(event) => { event.stopPropagation(); if (event.detail > 0) event.currentTarget.blur(); void projectBiblePlaylistItem(item); }}><span className="play-pulse">▶</span></button>
+                  <button className="playlist-remove" aria-label={`Remover ${formatBibleReference(item.bookName, item.chapter, item.verseNumbers)} da lista`} title="Remover da lista" onClick={(event) => { event.stopPropagation(); removeBiblePlaylistEntry(item.id); }}>×</button>
+                </div>;
+              })}
+              {biblePlaylist.length === 0 && <p className="playlist-empty">Pesquise uma referência e use “Adicionar à lista”. Só vai para a tela o item que você projetar aqui.</p>}
+          </div>
+          <div className="sidebar-bottom"><span className="connection-dot" />BASE LOCAL CONECTADA</div>
+          </>}
           {libraryMode === "songs" && <>
           <div className="playlist-heading"><div><p className="section-label">SEQUÊNCIA</p><h2>Lista de reprodução</h2></div><span className="playlist-heading-trailing">{songScreenLocked && <span className="lock-indicator" title="Lista de louvores bloqueada durante a projeção">🔒</span>}<button className="playlist-clear" disabled={playlist.length === 0 || songScreenLocked} onClick={clearPlaylist} title={songScreenLocked ? "Volte ao lobby para alterar a lista" : "Apagar todos os louvores da lista"}>Limpar</button><span className="playlist-count">{playlist.length}</span></span></div>
           <div className="playlist-list" aria-label="Lista de reprodução">
@@ -1554,7 +1690,7 @@ export function App() {
         <section className={`library-panel${libraryMode === "bible" ? " bible-panel" : ""}`}>
           <div className="eyebrow">PAINEL DO OPERADOR</div>
           <h1>{libraryMode === "songs" ? "Louvores" : libraryMode === "bible" ? "Bíblia" : libraryMode === "personal" ? "Estudos" : "Templates"}</h1>
-          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : libraryMode === "bible" ? "Escolha livro, capítulo e versículo. Use ▶ ao lado do versículo para projetar." : libraryMode === "personal" ? "Abra um PDF ou PPTX do computador, confira cada slide e projete quando estiver pronto." : "Escolha os temas dos slides e o aviso que aparece durante a espera."}</p>
+          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : libraryMode === "bible" ? "Escolha livro, capítulo e versículo e adicione à lista. Projete pela lista com ▶ ou dois cliques." : libraryMode === "personal" ? "Abra um PDF ou PPTX do computador, confira cada slide e projete quando estiver pronto." : "Escolha os temas dos slides e o aviso que aparece durante a espera."}</p>
           {libraryMode === "songs" ? <>
           <div className="search-area">
             <label className="search-box">
@@ -1773,6 +1909,7 @@ export function App() {
                 const maxChapters = bibleChapter?.book.id === selectedBookId ? bibleChapter.chapterCount : 150;
                 const chapter = Math.min(maxChapters, parsed);
                 if (chapter !== chapterNumber) {
+                  biblePanelFollowsLiveRef.current = false;
                   setChapterNumber(chapter);
                   setSelectedVerse(1);
                   setDraftVerse("1");
@@ -1796,6 +1933,12 @@ export function App() {
               }} onBlur={() => setDraftVerse(String(selectedVerse))} onFocus={(event) => event.currentTarget.select()} /></label>
             </div>
             <div className="bible-selection-tools">
+              <span className="bible-live-nav" role="group" aria-label="Navegar no capítulo projetado">
+                <button className="stanza-arrow" aria-label="Versículo anterior do capítulo projetado" disabled={!bibleLiveActive} onClick={() => moveStanza(-1)}>‹</button>
+                <span>{bibleLiveActive ? `${state.bibleChapter}:${state.bibleVerseNumbers.join(",")}` : "—"}</span>
+                <button className="stanza-arrow" aria-label="Próximo versículo do capítulo projetado" disabled={!bibleLiveActive} onClick={() => moveStanza(1)}>›</button>
+              </span>
+              <button className="bible-add-to-playlist" disabled={!bibleChapter} onClick={() => addBibleReferenceToPlaylist(selectedVerse)} title="Adicionar a referência escolhida à lista de reprodução, sem mudar o que está no ar">+ Adicionar à lista</button>
               <button className={multiSelectionEnabled ? "selected" : ""} disabled={bibleFiltersLocked} onClick={() => { setMultiSelectionEnabled(!multiSelectionEnabled); setSelectedMultiVerses([]); }}>
                 {multiSelectionEnabled ? "Fechar multisseleção" : "Ativar multisseleção"}
               </button>
@@ -1805,15 +1948,9 @@ export function App() {
               <BibleFontSizePicker compact state={state} onSelect={(size) => { void selectBibleFontSize(size); }} />
             </div>
             <div className="bible-verse-list" aria-label="Versículos do capítulo" ref={bibleVerseListRef}>
-              {(bibleChapter?.verses ?? []).map((verse) => <article className={`bible-verse${multiSelectionEnabled && selectedMultiVerses.length > 0 ? (selectedMultiVerses.includes(verse.verse) ? " selected" : "") : (verse.verse === selectedVerse ? " selected" : "")}`} data-verse={verse.verse} key={verse.verse} onClick={() => multiSelectionEnabled ? toggleMultiVerse(verse.verse) : chooseBibleVerse(verse.verse)} onDoubleClick={() => {
-                if (bibleSingleProjection) void projectBibleVerse(verse.verse, true);
-                else if (state.mode !== "CONTENT") void projectBibleVerse(verse.verse);
-                else if (state.mode === "CONTENT" && state.contentType === "song") showToast("Há um louvor projetado. Volte ao lobby (Esc) para projetar a Bíblia.");
-                else if (bibleMultiProjection) showToast("A passagem múltipla está projetada. Pressione Esc para voltar ao lobby.");
-              }} title={bibleSingleProjection ? "Dê dois cliques para trocar o versículo projetado" : state.mode === "CONTENT" ? "A projeção está bloqueada até voltar ao lobby" : "Dê dois cliques para projetar este versículo"}>
+              {(bibleChapter?.verses ?? []).map((verse) => <article className={`bible-verse${multiSelectionEnabled && selectedMultiVerses.length > 0 ? (selectedMultiVerses.includes(verse.verse) ? " selected" : "") : (verse.verse === selectedVerse ? " selected" : "")}`} data-verse={verse.verse} key={verse.verse} onClick={() => multiSelectionEnabled ? toggleMultiVerse(verse.verse) : biblePanelShowsLiveChapter && !multiSelectionEnabled ? void goToLiveBibleVerse(verse.verse) : chooseBibleVerse(verse.verse)} title={biblePanelShowsLiveChapter ? "Clique para mostrar este versículo do capítulo atual no telão" : "Clique para escolher este versículo e adicioná-lo à lista"}>
                 <span className="bible-verse-number">{verse.verse}</span><p>{verse.text}</p>
                 {multiSelectionEnabled ? <input className="bible-verse-checkbox" type="checkbox" checked={selectedMultiVerses.includes(verse.verse)} aria-label={`Selecionar versículo ${verse.verse}`} onClick={(event) => event.stopPropagation()} onChange={() => toggleMultiVerse(verse.verse)} /> : <span className="bible-verse-select-placeholder" aria-hidden="true" />}
-                {!projectionLocked ? <button className="bible-verse-project" aria-label={`Projetar ${multiSelectionEnabled && selectedMultiVerses.length > 0 ? `${selectedMultiVerses.length} versículos selecionados` : `versículo ${verse.verse}`}`} title={multiSelectionEnabled && selectedMultiVerses.length > 0 ? `Projetar versículos ${[...selectedMultiVerses].sort((a, b) => a - b).join(", ")}` : `Projetar versículo ${verse.verse}`} onClick={(event) => { event.stopPropagation(); void projectBibleVerse(verse.verse); }}><span className="play-pulse">▶</span></button> : <span className="bible-verse-action-placeholder" aria-hidden="true" />}
               </article>)}
             </div>
           </div> : libraryMode === "personal" ? <PersonalSlidesPanel
@@ -1850,7 +1987,7 @@ export function App() {
           <div className="panel-heading"><div><div className="eyebrow">SAÍDA</div><h2>Projeção ao vivo</h2></div></div>
           <div className="preview-frame">
             <ProjectionCanvas state={state} />
-            {projectionLocked && <div className="preview-lock-message"><span>🔒</span> {state.contentType === "song" ? "Louvor ativo · Bíblia bloqueada" : state.contentType === "personal" ? "Estudos ativo · outras abas bloqueadas" : bibleMultiProjection ? "Passagem múltipla ativa · Esc para liberar" : "Versículo ativo · duplo clique para trocar"}</div>}
+            {projectionLocked && <div className="preview-lock-message"><span>🔒</span> {state.contentType === "song" ? "Louvor ativo · Bíblia bloqueada" : state.contentType === "personal" ? "Estudos ativo · outras abas bloqueadas" : "Versículo ativo · troque pela lista de reprodução"}</div>}
           </div>
           <div className="projection-status-card">
             <div className="background-status">
