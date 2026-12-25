@@ -1711,7 +1711,7 @@ export function App() {
                 {songs.map((song) => (
                   <button className={`song-result${playlist.some((item) => item.id === song.id) ? " selected" : ""}`} key={song.id} onClick={() => void chooseSearchedSong(song)}>
                     <span className="song-number">{String(song.number).padStart(2, "0")}</span>
-                    <span className="song-result-copy"><span className="song-result-title">{song.title}{song.is_illustrated ? " (ilustrado)" : ""}</span><span className="song-slide-count">{song.slide_count} estrofes</span></span>
+                    <span className="song-result-copy"><span className="song-result-title">{song.title}{song.is_illustrated ? " (ilustrado)" : ""}</span>{song.matchSource === "lyrics" && song.matchedExcerpt && <span className="song-result-excerpt" title={song.matchedExcerpt}>{song.matchedExcerpt}</span>}<span className="song-slide-count">{song.slide_count} estrofes</span></span>
                     {playlist.some((item) => item.id === song.id) && <span className="song-added-mark" aria-label="Adicionado à lista">✓</span>}
                   </button>
                 ))}

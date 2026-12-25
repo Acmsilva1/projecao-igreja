@@ -44,7 +44,7 @@ type DisplayInfo = {
   bounds: { x: number; y: number; width: number; height: number };
   primary: boolean;
 };
-type SongSummary = { id: string; number: number; title: string; slide_count: number; is_illustrated?: number | boolean };
+type SongSummary = { id: string; number: number; title: string; slide_count: number; is_illustrated?: number | boolean; matchSource?: "title" | "lyrics"; matchedExcerpt?: string | null };
 type SongDetails = {
   id: string;
   number: number;

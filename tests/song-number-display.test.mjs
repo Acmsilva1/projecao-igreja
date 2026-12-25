@@ -50,10 +50,10 @@ function sqlAfter(source, marker) {
 }
 
 test("busca por número no app encontra qualquer louvor, inclusive CIAS e antigos GL", () => {
-  const main = read("electron/main.ts");
-  const handlerStart = main.indexOf('ipcMain.handle("songs:search"');
-  assert.ok(handlerStart >= 0);
-  const handler = main.slice(handlerStart, main.indexOf('ipcMain.handle("songs:get"', handlerStart));
+  const main = read("electron/songSearch.ts");
+  const handlerStart = 0;
+  assert.ok(handlerStart >= 0, "songSearch.ts deve declarar a busca de louvores");
+  const handler = main.slice(handlerStart, main.length);
   assert.doesNotMatch(handler, /NOT LIKE 'GL - %'/, "a busca não deve excluir louvores pelo prefixo GL");
 
   const unescapeSql = (sql) => sql.replaceAll(BS + BS, BS);

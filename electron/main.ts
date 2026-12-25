@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { resolveServerUrl, SYNC_INTERVAL_MS, UPDATE_CHECK_INTERVAL_MS } from "./config";
 import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./sync";
 import { downloadAppUpdate, installDownloadedAppUpdate, startAutoUpdate, type AppUpdateState } from "./updater";
+import { searchSongs } from "./songSearch";
 import {
   ensureIllustratedTableLocal,
   ensureSongIllustratedCached,
@@ -686,9 +687,6 @@ function registerEscapeShortcut(window: BrowserWindow) {
   });
 }
 
-function normalizeSearch(value: string) {
-  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
-}
 
 function broadcastProjection() {
   sendToWindow(projectionWindow, "projection:state", projectionState);
@@ -876,57 +874,7 @@ function registerIpc() {
     if (typeof searchValue !== "string" || searchValue.length > 120) {
       throw new Error("Busca de louvores inválida");
     }
-    const query = normalizeSearch(searchValue.trim());
-    const tokens = query.match(/[\p{L}\p{N}]+/gu) ?? [];
-    const ftsQuery = tokens.map((token) => `"${token.replaceAll('"', '""')}"*`).join(" AND ");
-    const exactNumber = /^\d{1,3}$/.test(query) ? Number(query) : -1;
-    if (!query) {
-      return database.prepare(
-        "SELECT s.id,s.number,s.title,count(sl.id) AS slide_count, EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated FROM songs s JOIN song_slides sl ON sl.song_id=s.id GROUP BY s.id ORDER BY s.number LIMIT 1000",
-      ).all();
-    }
-    if (/^\d+$/.test(query)) {
-      const numericPrefixMatches = database.prepare(
-        `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count,
-           EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated
-         FROM songs s JOIN song_slides sl ON sl.song_id=s.id
-         WHERE s.number IS NOT NULL
-           AND (CAST(s.number AS TEXT) LIKE ? ESCAPE '\\' OR printf('%02d',s.number) LIKE ? ESCAPE '\\')
-         GROUP BY s.id
-         ORDER BY CASE WHEN s.number = ? THEN 0 ELSE 1 END, s.number
-         LIMIT 8`,
-      ).all(`${query}%`, `${query}%`, exactNumber);
-      return numericPrefixMatches;
-    }
-    const titleConditions = tokens.map(() => "s.normalized_title LIKE ? ESCAPE '\\'").join(" AND ");
-    const titleMatches = database.prepare(
-      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count,
-         EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated
-       FROM songs s JOIN song_slides sl ON sl.song_id=s.id
-       WHERE (${titleConditions}) OR s.number = ?
-       GROUP BY s.id
-       ORDER BY CASE
-         WHEN s.number = ? THEN 0
-         WHEN s.normalized_title = ? THEN 1
-         WHEN s.normalized_title LIKE ? ESCAPE '\\' THEN 2
-         ELSE 3 END,
-         length(s.normalized_title), s.number
-       LIMIT 8`,
-    ).all(
-      ...tokens.map((token) => `%${token.replace(/[\\%_]/g, "\\$&")}%`),
-      exactNumber,
-      exactNumber,
-      query,
-      `${query}%`,
-    );
-    if (titleMatches.length || !ftsQuery) return titleMatches;
-    return database.prepare(
-      `SELECT s.id,s.number,s.title,count(sl.id) AS slide_count,
-         EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated
-       FROM songs s JOIN song_slides sl ON sl.song_id=s.id
-       WHERE s.id IN (SELECT song_id FROM songs_fts WHERE songs_fts MATCH ?)
-       GROUP BY s.id ORDER BY s.number LIMIT 8`,
-    ).all(ftsQuery);
+    return searchSongs(database, searchValue);
   });
 
   ipcMain.handle("songs:get", (event, id: unknown) => {

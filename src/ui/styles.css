@@ -158,7 +158,7 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .bible-mode .project-selected { border-color: #3b9b5f; background: #29854c; }
 .bible-mode .connection-dot { background: #6bd18c; box-shadow: 0 0 9px #6bd18c66; }
 .song-results,.song-detail { min-height: 0; border: 1px solid #2d3240; border-radius: 9px; background: #141720f5; }
-.song-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: min(44vh, 420px); overflow: auto; padding: 9px; box-shadow: 0 14px 32px #0008; }
+.song-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; max-height: max(180px, calc(100vh - 300px)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 9px 9px 12px; box-shadow: 0 14px 32px #0008; }
 .results-heading { padding: 7px 8px 10px; color: #858b9c; font-size: 9px; font-weight: 700; letter-spacing: .14em; }
 .song-result { width: 100%; display: flex; align-items: flex-start; gap: 10px; border: 1px solid transparent; border-radius: 7px; padding: 10px 8px; background: transparent; text-align: left; cursor: pointer; }
 .song-result:hover { background: #1b1e29; }
@@ -168,6 +168,7 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .song-added-mark { margin-left: auto; color: #7edbb1; font-size: 13px; font-weight: 700; }
 .song-result-title { overflow: hidden; color: #e2e4eb; font-size: 11px; line-height: 1.35; text-overflow: ellipsis; }
 .song-slide-count { color: #7d8391; font-size: 9px; }
+.song-result-excerpt { display: -webkit-box; overflow: hidden; color: #8f96a8; font-size: 10px; font-style: italic; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .no-results { padding: 12px 8px; color: #979dac; font-size: 11px; }
 .song-detail { display: flex; flex-direction: column; overflow: hidden; padding: 18px; }
 .song-detail-heading { height: 76px; flex: 0 0 76px; overflow: hidden; padding: 2px 2px 12px; }
