@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { unzipSync, zipSync } from "fflate";
 import { PptxViewer as PptxViewerComponent, type PptxViewer as PptxViewerInstance } from "@meshesha/pptxjs/react";
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
@@ -149,14 +149,65 @@ function normalizePptxBytes(bytes: Uint8Array): Uint8Array {
   }
 }
 
+const SLIDE_PUSH_MS = 400;
+const SLIDE_PUSH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+type PushDirection = 1 | -1;
+
+function nextFrame() {
+  return new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+async function waitForImages(root: ParentNode | null) {
+  if (!root) return;
+  const images = Array.from(root.querySelectorAll("img"));
+  await Promise.all(images.map(async (image) => {
+    try {
+      if (!image.complete) {
+        await new Promise<void>((resolve) => {
+          image.addEventListener("load", () => resolve(), { once: true });
+          image.addEventListener("error", () => resolve(), { once: true });
+        });
+      }
+      if (typeof image.decode === "function") await image.decode();
+    } catch {
+      // Imagem quebrada nao deve travar a troca de slide.
+    }
+  }));
+}
+
+function copyCanvasBitmaps(source: HTMLElement, target: HTMLElement) {
+  const sourceCanvases = source.querySelectorAll("canvas");
+  const targetCanvases = target.querySelectorAll("canvas");
+  sourceCanvases.forEach((canvas, index) => {
+    const destination = targetCanvases[index];
+    if (!destination) return;
+    destination.width = canvas.width;
+    destination.height = canvas.height;
+    destination.getContext("2d")?.drawImage(canvas, 0, 0);
+  });
+}
+
+function pushAnimations(outgoing: HTMLElement, incoming: HTMLElement, direction: PushDirection) {
+  const options: KeyframeAnimationOptions = { duration: SLIDE_PUSH_MS, easing: SLIDE_PUSH_EASING, fill: "both" };
+  const exitTo = direction === 1 ? "-100%" : "100%";
+  const enterFrom = direction === 1 ? "100%" : "-100%";
+  return [
+    outgoing.animate([{ transform: "translate3d(0, 0, 0)" }, { transform: `translate3d(${exitTo}, 0, 0)` }], options),
+    incoming.animate([{ transform: `translate3d(${enterFrom}, 0, 0)` }, { transform: "translate3d(0, 0, 0)" }], options),
+  ];
+}
+
 export function PersonalSlideRenderer({
   presentation,
   slidePosition,
   onSlideCount,
+  transition = "push",
 }: {
   presentation: PersonalPresentation;
   slidePosition: number;
   onSlideCount?: (count: number) => void;
+  transition?: "push" | "fade" | "zoom" | "wipe" | "none";
 }) {
   const [file, setFile] = useState<PersonalPresentationBytes | null>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -167,6 +218,21 @@ export function PersonalSlideRenderer({
   const pptxDimensionsRef = useRef<{ width: number; height: number } | null>(null);
   const pptxLastScaleRef = useRef<number | null>(null);
   const pdfRenderTaskRef = useRef<RenderTask | null>(null);
+  const backCanvasRef = useRef<HTMLCanvasElement>(null);
+  const pptxOutgoingRef = useRef<HTMLDivElement>(null);
+  const pptxIncomingRef = useRef<HTMLDivElement>(null);
+  const transitionRef = useRef(transition);
+  transitionRef.current = transition;
+  const pdfShownPositionRef = useRef<number | null>(null);
+  const pdfFrontIsBackRef = useRef(false);
+  const pdfQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const pdfAnimationsRef = useRef<Animation[]>([]);
+  const pdfGenerationRef = useRef(0);
+  const pptxShownPositionRef = useRef<number | null>(null);
+  const pptxPendingPositionRef = useRef<number | null>(null);
+  const pptxBusyRef = useRef(false);
+  const pptxAnimationsRef = useRef<Animation[]>([]);
+  const pptxLoadedRef = useRef(false);
 
   const fitPptxSlide = () => {
     const viewer = pptxViewerRef.current;
@@ -243,90 +309,259 @@ export function PersonalSlideRenderer({
     if (typeof pdf?.destroy === "function") void pdf.destroy();
   }, [pdf]);
 
-  useEffect(() => {
-    if (file?.format !== "pptx") return;
-    pptxViewerRef.current?.goTo(slidePosition - 1);
-  }, [file?.id, file?.format, slidePosition]);
+  const frontPdfCanvas = () => (pdfFrontIsBackRef.current ? backCanvasRef.current : canvasRef.current);
+  const backPdfCanvas = () => (pdfFrontIsBackRef.current ? canvasRef.current : backCanvasRef.current);
 
-  useEffect(() => {
-    if (!pdf || !canvasRef.current || !viewportRef.current) return;
-    let cancelled = false;
-    let renderGeneration = 0;
-    setError("");
-    const renderPage = () => {
-      const generation = ++renderGeneration;
-      const previousTask = pdfRenderTaskRef.current;
-      if (previousTask) previousTask.cancel();
-      void (async () => {
-        if (previousTask) {
-          try { await previousTask.promise; } catch { /* A tarefa anterior foi cancelada para liberar o canvas. */ }
-        }
-        if (cancelled || generation !== renderGeneration || !canvasRef.current || !viewportRef.current) return;
-        const page = await pdf.getPage(slidePosition);
-        if (cancelled || generation !== renderGeneration || !canvasRef.current || !viewportRef.current) return;
-        const canvas = canvasRef.current;
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("Não foi possível preparar a prévia do PDF.");
-        const container = viewportRef.current.getBoundingClientRect();
-        const originalViewport = page.getViewport({ scale: 1 });
-        const scale = Math.max(0.05, Math.min(container.width / originalViewport.width, container.height / originalViewport.height));
-        const viewport = page.getViewport({ scale });
-        const outputScale = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.max(1, Math.floor(viewport.width * outputScale));
-        canvas.height = Math.max(1, Math.floor(viewport.height * outputScale));
-        canvas.style.width = `${Math.floor(viewport.width)}px`;
-        canvas.style.height = `${Math.floor(viewport.height)}px`;
-        const task = page.render({
-          canvas,
-          canvasContext: context,
-          viewport,
-          transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
-        });
-        pdfRenderTaskRef.current = task;
-        try {
-          await task.promise;
-        } finally {
-          if (pdfRenderTaskRef.current === task) pdfRenderTaskRef.current = null;
-        }
-      })().catch((reason: unknown) => {
-        if (cancelled || (reason instanceof Error && reason.name === "RenderingCancelledException")) return;
+  const renderPdfPage = async (canvas: HTMLCanvasElement, position: number) => {
+    if (!pdf || !viewportRef.current) return;
+    const pageNumber = Math.max(1, Math.min(pdf.numPages, position));
+    const page = await pdf.getPage(pageNumber);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Não foi possível preparar a prévia do PDF.");
+    const container = viewportRef.current.getBoundingClientRect();
+    const originalViewport = page.getViewport({ scale: 1 });
+    const scale = Math.max(0.05, Math.min(container.width / originalViewport.width, container.height / originalViewport.height));
+    const viewport = page.getViewport({ scale });
+    const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+    const buffer = document.createElement("canvas");
+    buffer.width = Math.max(1, Math.floor(viewport.width * outputScale));
+    buffer.height = Math.max(1, Math.floor(viewport.height * outputScale));
+    const bufferContext = buffer.getContext("2d");
+    if (!bufferContext) throw new Error("Não foi possível preparar a prévia do PDF.");
+    const task = page.render({
+      canvas: buffer,
+      canvasContext: bufferContext,
+      viewport,
+      transform: outputScale === 1 ? undefined : [outputScale, 0, 0, outputScale, 0, 0],
+    });
+    pdfRenderTaskRef.current = task;
+    try {
+      await task.promise;
+    } finally {
+      if (pdfRenderTaskRef.current === task) pdfRenderTaskRef.current = null;
+    }
+    canvas.width = buffer.width;
+    canvas.height = buffer.height;
+    canvas.style.width = `${Math.floor(viewport.width)}px`;
+    canvas.style.height = `${Math.floor(viewport.height)}px`;
+    canvas.getContext("2d")?.drawImage(buffer, 0, 0);
+  };
+
+  const finishPdfAnimations = () => {
+    for (const animation of pdfAnimationsRef.current) {
+      try { animation.finish(); } catch { /* Animação já encerrada. */ }
+    }
+  };
+
+  const showPdfPosition = async (position: number, generation: number) => {
+    const front = frontPdfCanvas();
+    const back = backPdfCanvas();
+    if (!pdf || !front || !back) return;
+    const shown = pdfShownPositionRef.current;
+    if (shown === position) return;
+    await renderPdfPage(back, position);
+    if (generation !== pdfGenerationRef.current) return;
+    const animate = shown !== null && transitionRef.current !== "none"
+      && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!animate) {
+      back.style.visibility = "visible";
+      back.style.transform = "";
+      front.style.visibility = "hidden";
+      pdfFrontIsBackRef.current = !pdfFrontIsBackRef.current;
+      pdfShownPositionRef.current = position;
+      return;
+    }
+    const direction: PushDirection = position < (shown ?? position) ? -1 : 1;
+    back.style.visibility = "visible";
+    const animations = pushAnimations(front, back, direction);
+    pdfAnimationsRef.current = animations;
+    await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)));
+    back.style.transform = "";
+    front.style.visibility = "hidden";
+    front.style.transform = "";
+    for (const animation of animations) animation.cancel();
+    if (pdfAnimationsRef.current === animations) pdfAnimationsRef.current = [];
+    pdfFrontIsBackRef.current = !pdfFrontIsBackRef.current;
+    pdfShownPositionRef.current = position;
+  };
+
+  const queuePdfPosition = (position: number) => {
+    const generation = pdfGenerationRef.current;
+    finishPdfAnimations();
+    pdfQueueRef.current = pdfQueueRef.current
+      .catch(() => undefined)
+      .then(() => showPdfPosition(position, generation))
+      .catch((reason: unknown) => {
+        if (generation !== pdfGenerationRef.current || (reason instanceof Error && reason.name === "RenderingCancelledException")) return;
         setError(reason instanceof Error ? reason.message : "Não foi possível renderizar esta página.");
       });
-    };
-    const observer = new ResizeObserver(renderPage);
+  };
+
+  const slidePositionRef = useRef(slidePosition);
+  slidePositionRef.current = slidePosition;
+
+  useEffect(() => {
+    if (!pdf || !canvasRef.current || !backCanvasRef.current || !viewportRef.current) return;
+    setError("");
+    pdfShownPositionRef.current = null;
+    pdfFrontIsBackRef.current = false;
+    canvasRef.current.style.visibility = "visible";
+    backCanvasRef.current.style.visibility = "hidden";
+    queuePdfPosition(slidePositionRef.current);
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const generation = pdfGenerationRef.current;
+        finishPdfAnimations();
+        pdfQueueRef.current = pdfQueueRef.current.catch(() => undefined).then(async () => {
+          if (generation !== pdfGenerationRef.current) return;
+          const front = frontPdfCanvas();
+          const shown = pdfShownPositionRef.current;
+          if (front && shown !== null) await renderPdfPage(front, shown);
+          const target = slidePositionRef.current;
+          if (pdfShownPositionRef.current !== target) await showPdfPosition(target, generation);
+        }).catch(() => undefined);
+      });
+    });
     observer.observe(viewportRef.current);
-    renderPage();
-    return () => { cancelled = true; renderGeneration += 1; observer.disconnect(); pdfRenderTaskRef.current?.cancel(); };
+    return () => {
+      pdfGenerationRef.current += 1;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      pdfRenderTaskRef.current?.cancel();
+      finishPdfAnimations();
+    };
+  }, [pdf]);
+
+  useEffect(() => {
+    if (!pdf) return;
+    queuePdfPosition(slidePosition);
   }, [pdf, slidePosition]);
+
+  const clearPptxOutgoing = () => {
+    const outgoing = pptxOutgoingRef.current;
+    if (!outgoing) return;
+    outgoing.replaceChildren();
+    outgoing.style.visibility = "hidden";
+    outgoing.style.transform = "";
+  };
+
+  const finishPptxAnimations = () => {
+    for (const animation of pptxAnimationsRef.current) {
+      try { animation.finish(); } catch { /* Animação já encerrada. */ }
+    }
+  };
+
+  const capturePptxOutgoing = () => {
+    const outgoing = pptxOutgoingRef.current;
+    const viewerElement = pptxViewerRef.current?.element;
+    if (!outgoing || !viewerElement) return;
+    const clone = viewerElement.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll(".pptxjs-slide-wrap:not(.pptxjs-active)").forEach((wrap) => wrap.remove());
+    copyCanvasBitmaps(viewerElement.querySelector(".pptxjs-slide-wrap.pptxjs-active") ?? viewerElement, clone);
+    clone.removeAttribute("id");
+    clone.style.width = "100%";
+    clone.style.height = "100%";
+    outgoing.replaceChildren(clone);
+    outgoing.style.visibility = "visible";
+    outgoing.style.transform = "";
+  };
+
+  const processPptxQueue = async () => {
+    if (pptxBusyRef.current) return;
+    pptxBusyRef.current = true;
+    try {
+      while (pptxPendingPositionRef.current !== null && pptxPendingPositionRef.current !== pptxShownPositionRef.current) {
+        const target = pptxPendingPositionRef.current;
+        const shown = pptxShownPositionRef.current;
+        const viewer = pptxViewerRef.current;
+        const incoming = pptxIncomingRef.current;
+        const outgoing = pptxOutgoingRef.current;
+        if (!viewer || !incoming || !outgoing || !pptxLoadedRef.current || shown === null) {
+          return;
+        }
+        const animate = transitionRef.current !== "none"
+          && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        if (animate) capturePptxOutgoing();
+        viewer.goTo(target - 1);
+        fitPptxSlide();
+        const activeSlide = incoming.querySelector(".pptxjs-slide-wrap.pptxjs-active") ?? incoming;
+        await waitForImages(activeSlide);
+        await nextFrame();
+        await nextFrame();
+        if (!animate) {
+          clearPptxOutgoing();
+          pptxShownPositionRef.current = target;
+          continue;
+        }
+        const direction: PushDirection = target < shown ? -1 : 1;
+        const animations = pushAnimations(outgoing, incoming, direction);
+        pptxAnimationsRef.current = animations;
+        await Promise.all(animations.map((animation) => animation.finished.catch(() => undefined)));
+        incoming.style.transform = "";
+        for (const animation of animations) animation.cancel();
+        pptxAnimationsRef.current = [];
+        clearPptxOutgoing();
+        pptxShownPositionRef.current = target;
+      }
+    } finally {
+      pptxBusyRef.current = false;
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (file?.format !== "pptx") return;
+    pptxPendingPositionRef.current = slidePosition;
+    if (pptxBusyRef.current) finishPptxAnimations();
+    void processPptxQueue();
+  }, [file?.id, file?.format, slidePosition]);
+
+  useEffect(() => () => {
+    for (const animation of pptxAnimationsRef.current) animation.cancel();
+  }, []);
 
   if (error) return <div className="personal-slide-message personal-slide-error" role="status">{error}</div>;
   if (!file) return <div className="personal-slide-message" role="status">Abrindo apresentação…</div>;
 
   return <div className="personal-slide-renderer">
     {file.format === "pdf"
-      ? <div ref={viewportRef} className="personal-pdf-stage"><canvas ref={canvasRef} /></div>
-      : <PptxViewerComponent
-          ref={pptxViewerRef}
-          src={file.bytes}
-          className="personal-pptx-viewer"
-          style={{ width: "100%", height: "100%" }}
-          options={{
-            mode: "slideshow",
-            scale: "contain",
-            keyboard: false,
-            showProgress: true,
-            incremental: true,
-            mediaProcess: false,
-            externalMedia: false,
-            limits: { maxUncompressedSize: 256 * 1024 * 1024, maxEntries: 12_000 },
-            slideshow: { first: slidePosition, nav: false, showSlideNumber: false, autoplay: false, loop: false, transition: "none" },
-          }}
-          onLoad={(presentationData) => {
-            pptxDimensionsRef.current = { width: presentationData.width, height: presentationData.height };
-            onSlideCount?.(presentationData.slides.length);
-            requestAnimationFrame(fitPptxSlide);
-          }}
-          onError={(reason) => setError(reason.message)}
-        />}
+      ? <div ref={viewportRef} className="personal-pdf-stage personal-slide-push-stage">
+          <canvas ref={canvasRef} className="personal-slide-push-layer" />
+          <canvas ref={backCanvasRef} className="personal-slide-push-layer" style={{ visibility: "hidden" }} />
+        </div>
+      : <div className="personal-pptx-stage personal-slide-push-stage">
+          <div ref={pptxIncomingRef} className="personal-slide-push-layer personal-slide-push-incoming">
+            <PptxViewerComponent
+              ref={pptxViewerRef}
+              src={file.bytes}
+              className="personal-pptx-viewer"
+              style={{ width: "100%", height: "100%" }}
+              options={{
+                mode: "slideshow",
+                scale: "contain",
+                keyboard: false,
+                showProgress: true,
+                incremental: true,
+                mediaProcess: false,
+                externalMedia: false,
+                limits: { maxUncompressedSize: 256 * 1024 * 1024, maxEntries: 12_000 },
+                slideshow: { first: slidePosition, nav: false, showSlideNumber: false, autoplay: false, loop: false, transition: "none" },
+              }}
+              onLoad={(presentationData) => {
+                pptxDimensionsRef.current = { width: presentationData.width, height: presentationData.height };
+                pptxLoadedRef.current = true;
+                const currentIndex = (pptxViewerRef.current as unknown as { currentIndex?: number } | null)?.currentIndex;
+                pptxShownPositionRef.current = typeof currentIndex === "number" ? currentIndex + 1 : slidePositionRef.current;
+                onSlideCount?.(presentationData.slides.length);
+                requestAnimationFrame(fitPptxSlide);
+                const pending = pptxPendingPositionRef.current;
+                if (pending !== null && pending !== pptxShownPositionRef.current) void processPptxQueue();
+              }}
+              onError={(reason) => setError(reason.message)}
+            />
+          </div>
+          <div ref={pptxOutgoingRef} className="personal-slide-push-layer personal-slide-push-outgoing" style={{ visibility: "hidden" }} aria-hidden="true" />
+        </div>}
   </div>;
 }

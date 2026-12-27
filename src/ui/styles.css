@@ -324,6 +324,15 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .personal-pptx-viewer .pptxjs-slides { width: 100%; height: 100%; min-width: 0; min-height: 0; align-items: center; justify-content: center; overflow: hidden; }
 .personal-slide-renderer,.personal-pptx-viewer { text-align: left; }
 .personal-pptx-viewer .pptxjs .slide .text-block { white-space: normal; }
+.personal-slide-push-stage { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.personal-slide-push-layer { position: absolute; inset: 0; }
+.personal-pdf-stage.personal-slide-push-stage canvas.personal-slide-push-layer { margin: auto; will-change: transform; backface-visibility: hidden; }
+.personal-slide-push-outgoing { z-index: 2; pointer-events: none; }
+.personal-slide-push-incoming { z-index: 1; will-change: transform; backface-visibility: hidden; }
+.personal-pptx-stage .personal-slide-push-outgoing .personal-pptx-viewer { width: 100%; height: 100%; }
+.personal-pptx-viewer .pptxjs-progress { display: none; }
+.personal-pptx-viewer .pptxjs-slides:has(> .pptxjs-slide-wrap.pptxjs-active) > .pptxjs-slide-wrap:not(.pptxjs-active) { display: none; }
+.personal-pptx-viewer .pptxjs-mode-slideshow .pptxjs-slides:not(:has(> .pptxjs-slide-wrap.pptxjs-active)) > .pptxjs-slide-wrap { visibility: hidden; }
 .personal-slide-message { padding: 18px; color: #aab0bf; font-size: 11px; text-align: center; }
 .personal-slide-error { color: #ffb7c0; }
 .personal-slide-controls { flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 10px; }

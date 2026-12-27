@@ -210,7 +210,7 @@ function ProjectionCanvas({ state, textLayers }: { state: ProjectionState; textL
   }, [live, state.text, state.songTitle, state.songNumber, state.contentType, state.slidePosition, state.slideCount, state.projectionFont, state.bibleFontSize, state.songFontSize]);
 
   return <div ref={canvasRef} className={`projection-canvas${state.contentType === "bible" ? ` bible-projection bible-size-${bibleFontSizeOf(state)}` : ""}${songSizeClass(state, liveIllustratedSong)}${state.contentType === "personal" || liveIllustratedSong || standbyDocNotice || standbyImageNotice ? " personal-projection-canvas" : ""}${usesSlideTheme ? ` slide-theme-${state.slideBackgroundSource}` : ""}${standbyTextNotice ? " standby-text-canvas" : ""}`} style={{ ...backgroundStyle(background, usesSlideTheme && state.slideBackgroundSource === "church"), "--projection-font-family": `'${state.projectionFont}', sans-serif` } as CSSProperties}>
-    {standbyDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} /></Suspense>}
+    {standbyDocNotice && state.standbyNoticeId && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx") && <Suspense fallback={<div className="personal-slide-message">Abrindo aviso de espera…</div>}><PersonalSlideRenderer key={`standby:${state.standbyNoticeId}:${state.standbyNoticeFormat}`} presentation={{ id: state.standbyNoticeId, name: state.standbyNoticeName ?? "Aviso de espera", format: state.standbyNoticeFormat }} slidePosition={state.standbyNoticePosition} transition={state.projectionTransition ?? "push"} /></Suspense>}
     {standbyImageNotice && state.standbyNoticeImageDataUrl && <img className="standby-image-stage" src={state.standbyNoticeImageDataUrl} alt={state.standbyNoticeName ?? "Aviso de espera"} />}
     {standbyTextNotice && state.standbyNoticeText && <>
       <div className="standby-text-stage">
@@ -222,7 +222,7 @@ function ProjectionCanvas({ state, textLayers }: { state: ProjectionState; textL
     {liveIllustratedSong && state.illustratedImageUrl
       ? <img className="illustrated-slide-stage" src={state.illustratedImageUrl} alt="" />
       : live && state.contentType === "personal" && state.personalPresentationId && state.personalPresentationFormat
-      ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} /></Suspense>
+      ? <Suspense fallback={<div className="personal-slide-message">Abrindo apresentação…</div>}><PersonalSlideRenderer key={`${state.personalPresentationId}:${state.personalPresentationFormat}`} presentation={{ id: state.personalPresentationId, name: state.personalPresentationName ?? "Apresentação", format: state.personalPresentationFormat }} slidePosition={state.slidePosition ?? 1} transition={state.projectionTransition ?? "push"} /></Suspense>
       : live ? <>
       {state.contentType === "song" && state.songTitle
         ? <div className="projected-title-strip"><span>LOUVOR</span><strong ref={titleRef}>{state.songNumber !== null ? `${String(state.songNumber).padStart(2, "0")} - ${state.songTitle}` : state.songTitle}</strong></div>
@@ -446,6 +446,22 @@ function projectionSlideKeys(state: ProjectionState) {
   return { slideKey: `live:${state.text}`, groupKey: "live", position: state.slidePosition };
 }
 
+function isPersonalDocumentSlide(state: ProjectionState) {
+  if (state.mode === "CONTENT") return state.contentType === "personal" && Boolean(state.personalPresentationId);
+  return state.mode === "STANDBY" && state.standbyMode === "notice" && Boolean(state.standbyNoticeId)
+    && (state.standbyNoticeFormat === "pdf" || state.standbyNoticeFormat === "pptx");
+}
+
+function keepsPersonalSlideRenderer(previous: ProjectionState, next: ProjectionState) {
+  if (!isPersonalDocumentSlide(previous) || !isPersonalDocumentSlide(next)) return false;
+  if (previous.mode === "CONTENT") {
+    return next.mode === "CONTENT" && previous.personalPresentationId === next.personalPresentationId
+      && previous.personalPresentationFormat === next.personalPresentationFormat;
+  }
+  return next.mode === "STANDBY" && previous.standbyNoticeId === next.standbyNoticeId
+    && previous.standbyNoticeFormat === next.standbyNoticeFormat;
+}
+
 function ProjectionStage({ state }: { state: ProjectionState }) {
   const counterRef = useRef(0);
   const timerRef = useRef<number | null>(null);
@@ -459,6 +475,9 @@ function ProjectionStage({ state }: { state: ProjectionState }) {
       const top = [...current].reverse().find((layer) => layer.phase !== "outgoing") ?? current[current.length - 1];
       if (top.slideKey === keys.slideKey) {
         return current.map((layer) => layer === top ? { ...layer, state } : layer);
+      }
+      if (keepsPersonalSlideRenderer(top.state, state)) {
+        return [{ ...top, state, ...keys, phase: "static", transition: "none" }];
       }
       const transition = state.projectionTransition ?? "push";
       counterRef.current += 1;
