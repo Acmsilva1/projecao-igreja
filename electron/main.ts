@@ -9,6 +9,19 @@ import { readDataVersion, SyncClient, syncStateFile, type SyncStatus } from "./s
 import { downloadAppUpdate, installDownloadedAppUpdate, startAutoUpdate, type AppUpdateState } from "./updater";
 import { searchSongs } from "./songSearch";
 import {
+  addPersonalPlaylistRecords,
+  emptyPersonalPlaylist,
+  movePersonalPlaylistRecord,
+  readPersonalPlaylistFile,
+  rememberPersonalPlaylistSlide,
+  removePersonalPlaylistRecord,
+  selectPersonalPlaylistRecord,
+  toPersonalPlaylistView,
+  writePersonalPlaylistFile,
+  type PersonalPlaylistRecord,
+  type PersonalPlaylistStore,
+} from "./personalPlaylist";
+import {
   ensureIllustratedTableLocal,
   ensureSongIllustratedCached,
   getIllustratedCacheStats,
@@ -93,6 +106,8 @@ let syncClient: SyncClient | null = null;
 let appUpdateState: AppUpdateState = "idle";
 let appUpdateProgress: number | null = null;
 let selectedPersonalPresentation: SelectedPersonalPresentation | null = null;
+let personalPlaylist: PersonalPlaylistStore = emptyPersonalPlaylist();
+let personalPlaylistLoaded = false;
 let illustratedSyncRunning: Promise<IllustratedCacheStatus> | null = null;
 let lastIllustratedStatus: IllustratedCacheStatus | null = null;
 let projectionState: ProjectionState = {
@@ -129,6 +144,87 @@ function readBrandWatermarkDataUrl() {
     ? path.join(process.resourcesPath, "data", "icm-logo-white.svg")
     : path.join(app.getAppPath(), "data", "icm-logo-white.svg");
   return readImageDataUrl(logoPath);
+}
+
+function personalPlaylistFile() {
+  return path.join(app.getPath("userData"), "personal-playlist.json");
+}
+
+function loadPersonalPlaylist() {
+  if (personalPlaylistLoaded) return;
+  personalPlaylistLoaded = true;
+  personalPlaylist = readPersonalPlaylistFile(personalPlaylistFile());
+  syncSelectedPersonalPresentation();
+}
+
+function savePersonalPlaylist() {
+  try {
+    fs.mkdirSync(app.getPath("userData"), { recursive: true });
+    writePersonalPlaylistFile(personalPlaylistFile(), personalPlaylist);
+  } catch {
+    // A lista continua valendo nesta sessão mesmo se o disco recusar a gravação.
+  }
+}
+
+function syncSelectedPersonalPresentation() {
+  const selected = personalPlaylist.items.find((item) => item.id === personalPlaylist.selectedId) ?? null;
+  selectedPersonalPresentation = selected
+    ? { id: selected.id, name: selected.name, format: selected.format, path: selected.path }
+    : null;
+}
+
+function personalPlaylistFileAvailable(record: PersonalPlaylistRecord) {
+  try {
+    const details = fs.statSync(record.path);
+    return details.isFile() && details.size >= 8 && details.size <= 120 * 1024 * 1024;
+  } catch {
+    return false;
+  }
+}
+
+function personalPlaylistView() {
+  loadPersonalPlaylist();
+  return toPersonalPlaylistView(personalPlaylist, personalPlaylistFileAvailable);
+}
+
+function rememberLivePersonalSlide() {
+  if (projectionState.contentType !== "personal" || !projectionState.personalPresentationId) return;
+  if (!projectionState.slidePosition || !projectionState.slideCount) return;
+  loadPersonalPlaylist();
+  const next = rememberPersonalPlaylistSlide(
+    personalPlaylist,
+    projectionState.personalPresentationId,
+    projectionState.slidePosition,
+    projectionState.slideCount,
+  );
+  if (next === personalPlaylist) return;
+  personalPlaylist = next;
+  savePersonalPlaylist();
+}
+
+async function inspectPersonalPresentationFile(filePath: string): Promise<{ name: string; format: PersonalPresentationFormat; path: string } | null> {
+  const resolved = path.resolve(filePath);
+  const extension = path.extname(resolved).toLocaleLowerCase("en-US");
+  if (extension !== ".pdf" && extension !== ".pptx") return null;
+  try {
+    const details = await fs.promises.stat(resolved);
+    if (!details.isFile() || details.size < 8 || details.size > 120 * 1024 * 1024) return null;
+    const fileHandle = await fs.promises.open(resolved, "r");
+    const signature = Buffer.alloc(1024);
+    let signatureLength: number;
+    try {
+      ({ bytesRead: signatureLength } = await fileHandle.read(signature, 0, signature.length, 0));
+    } finally {
+      await fileHandle.close();
+    }
+    const header = signature.subarray(0, signatureLength);
+    const isPdf = extension === ".pdf" && header.includes(Buffer.from("%PDF-"));
+    const isPptx = extension === ".pptx" && header[0] === 0x50 && header[1] === 0x4b;
+    if (!isPdf && !isPptx) return null;
+    return { name: path.basename(resolved), format: extension === ".pdf" ? "pdf" : "pptx", path: resolved };
+  } catch {
+    return null;
+  }
 }
 
 function userDatabasePath() {
@@ -506,6 +602,7 @@ function readWindowsWallpaperDataUrl(): Promise<string | null> {
 }
 
 function returnToStandby() {
+  rememberLivePersonalSlide();
   projectionState = {
     ...projectionState,
     mode: "STANDBY",
@@ -995,70 +1092,118 @@ function registerIpc() {
     assertOperator(event);
     const parentWindow = operatorWindow;
     if (!parentWindow) throw new Error("Janela do operador indisponível.");
-    if (projectionState.mode === "CONTENT" && projectionState.contentType !== "bible") {
-      throw new Error("Volte ao lobby (Esc) antes de trocar o arquivo de Estudos.");
-    }
+    loadPersonalPlaylist();
     const result = await dialog.showOpenDialog(parentWindow, {
-      title: "Escolher arquivo para Estudos",
-      properties: ["openFile"],
+      title: "Adicionar arquivos à lista de Estudos",
+      properties: ["openFile", "multiSelections"],
       filters: [{ name: "Apresentações", extensions: ["pdf", "pptx"] }],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
 
-    const filePath = path.resolve(result.filePaths[0]);
-    const extension = path.extname(filePath).toLocaleLowerCase("en-US");
-    if (extension !== ".pdf" && extension !== ".pptx") throw new Error("Escolha um arquivo PDF ou PPTX.");
-    const details = await fs.promises.stat(filePath);
-    const maxFileBytes = 120 * 1024 * 1024;
-    if (!details.isFile() || details.size < 8 || details.size > maxFileBytes) {
-      throw new Error("O arquivo precisa ter até 120 MB para abrir no app.");
+    const accepted: Array<{ id: string; name: string; format: PersonalPresentationFormat; path: string }> = [];
+    let rejected = 0;
+    for (const filePath of result.filePaths) {
+      const inspected = await inspectPersonalPresentationFile(filePath);
+      if (!inspected) {
+        rejected += 1;
+        continue;
+      }
+      accepted.push({ id: randomUUID(), ...inspected });
     }
-    const fileHandle = await fs.promises.open(filePath, "r");
-    const signature = Buffer.alloc(1024);
-    let signatureLength: number;
-    try {
-      ({ bytesRead: signatureLength } = await fileHandle.read(signature, 0, signature.length, 0));
-    } finally {
-      await fileHandle.close();
+    if (accepted.length === 0) {
+      throw new Error("Nenhum dos arquivos escolhidos é um PDF ou PPTX válido de até 120 MB.");
     }
-    const header = signature.subarray(0, signatureLength);
-    const isPdf = extension === ".pdf" && header.includes(Buffer.from("%PDF-"));
-    const isPptx = extension === ".pptx" && header[0] === 0x50 && header[1] === 0x4b;
-    if (!isPdf && !isPptx) throw new Error("O conteúdo não parece corresponder ao formato do arquivo.");
+    const outcome = addPersonalPlaylistRecords(personalPlaylist, accepted);
+    personalPlaylist = outcome.store;
+    syncSelectedPersonalPresentation();
+    savePersonalPlaylist();
+    return { ...personalPlaylistView(), rejected: rejected + outcome.skipped };
+  });
 
-    selectedPersonalPresentation = {
-      id: randomUUID(),
-      name: path.basename(filePath),
-      format: extension === ".pdf" ? "pdf" : "pptx",
-      path: filePath,
-    };
-    const { id, name, format } = selectedPersonalPresentation;
-    return { id, name, format };
+  ipcMain.handle("personal:playlist", (event) => {
+    assertOperator(event);
+    return personalPlaylistView();
+  });
+
+  ipcMain.handle("personal:select", (event, id: unknown) => {
+    assertOperator(event);
+    loadPersonalPlaylist();
+    if (typeof id !== "string" || !personalPlaylist.items.some((item) => item.id === id)) {
+      throw new Error("Este arquivo não está na lista de Estudos.");
+    }
+    personalPlaylist = selectPersonalPlaylistRecord(personalPlaylist, id);
+    syncSelectedPersonalPresentation();
+    savePersonalPlaylist();
+    return personalPlaylistView();
+  });
+
+  ipcMain.handle("personal:remove", (event, id: unknown) => {
+    assertOperator(event);
+    loadPersonalPlaylist();
+    if (typeof id !== "string") throw new Error("Arquivo inválido.");
+    if (projectionState.contentType === "personal" && projectionState.personalPresentationId === id) {
+      throw new Error("Encerre a projeção com Esc antes de remover o arquivo que está no ar.");
+    }
+    personalPlaylist = removePersonalPlaylistRecord(personalPlaylist, id);
+    syncSelectedPersonalPresentation();
+    savePersonalPlaylist();
+    return personalPlaylistView();
+  });
+
+  ipcMain.handle("personal:move", (event, id: unknown, direction: unknown) => {
+    assertOperator(event);
+    loadPersonalPlaylist();
+    if (typeof id !== "string" || (direction !== -1 && direction !== 1)) throw new Error("Movimento inválido na lista de Estudos.");
+    personalPlaylist = movePersonalPlaylistRecord(personalPlaylist, id, direction);
+    savePersonalPlaylist();
+    return personalPlaylistView();
+  });
+
+  ipcMain.handle("personal:remember", (event, id: unknown, slidePosition: unknown, slideCount: unknown) => {
+    assertOperator(event);
+    loadPersonalPlaylist();
+    if (typeof id !== "string" || typeof slidePosition !== "number" || typeof slideCount !== "number") {
+      throw new Error("Posição de slide inválida.");
+    }
+    const next = rememberPersonalPlaylistSlide(personalPlaylist, id, slidePosition, slideCount);
+    if (next !== personalPlaylist) {
+      personalPlaylist = next;
+      savePersonalPlaylist();
+    }
+    return personalPlaylistView();
   });
 
   ipcMain.handle("personal:clear", (event) => {
     assertOperator(event);
     if (projectionState.contentType === "personal") {
-      throw new Error("Encerre a projeção com Esc antes de limpar o arquivo selecionado.");
+      throw new Error("Encerre a projeção com Esc antes de limpar a lista de Estudos.");
     }
+    loadPersonalPlaylist();
+    personalPlaylist = emptyPersonalPlaylist();
     selectedPersonalPresentation = null;
+    savePersonalPlaylist();
+    return personalPlaylistView();
   });
 
   ipcMain.handle("personal:read", async (event, id: unknown) => {
     assertOperatorOrProjection(event);
-    const selected = selectedPersonalPresentation;
+    loadPersonalPlaylist();
+    const playlistItem = typeof id === "string" ? personalPlaylist.items.find((item) => item.id === id) : undefined;
     const standbyNotice = readStandbyNotice();
-    const file = typeof id === "string" && selected?.id === id ? selected
+    const file = playlistItem
+      ? { id: playlistItem.id, name: playlistItem.name, format: playlistItem.format, path: playlistItem.path }
       : typeof id === "string" && standbyNotice?.id === id && standbyNotice.path && (standbyNotice.format === "pdf" || standbyNotice.format === "pptx")
         ? { id: standbyNotice.id, name: standbyNotice.name, format: standbyNotice.format, path: standbyNotice.path }
         : null;
     if (!file) {
-      throw new Error("Este arquivo não está mais selecionado em Estudos.");
+      throw new Error("Este arquivo não está mais na lista de Estudos.");
     }
-    if (projectionState.contentType === "personal" && projectionState.personalPresentationId !== id && projectionState.standbyNoticeId !== id) {
-      throw new Error("O arquivo selecionado é diferente do que está projetado.");
+    let details: fs.Stats;
+    try {
+      details = await fs.promises.stat(file.path);
+    } catch {
+      throw new Error(`O arquivo "${file.name}" não foi encontrado. Ele pode ter sido movido ou apagado.`);
     }
-    const details = await fs.promises.stat(file.path);
     if (!details.isFile() || details.size > 120 * 1024 * 1024) {
       throw new Error("O arquivo não está mais disponível ou excede o limite de 120 MB.");
     }
@@ -1184,13 +1329,28 @@ function registerIpc() {
 
   ipcMain.handle("projection:showPersonalSlide", (event, id: unknown, slidePosition: unknown, slideCount: unknown) => {
     assertOperator(event);
-    const selected = selectedPersonalPresentation;
-    if (projectionState.mode === "CONTENT") throw new Error("Já existe uma projeção ativa. Pressione Esc para voltar ao lobby.");
-    if (typeof id !== "string" || !selected || id !== selected.id
+    loadPersonalPlaylist();
+    const selected = typeof id === "string" ? personalPlaylist.items.find((item) => item.id === id) : undefined;
+    const switchingStudies = projectionState.mode === "CONTENT" && projectionState.contentType === "personal";
+    if (projectionState.mode === "CONTENT" && !switchingStudies) {
+      throw new Error("Já existe uma projeção ativa. Pressione Esc para voltar ao lobby.");
+    }
+    if (!selected
       || typeof slidePosition !== "number" || !Number.isInteger(slidePosition) || slidePosition < 1
       || typeof slideCount !== "number" || !Number.isInteger(slideCount) || slideCount < 1 || slideCount > 5000
       || slidePosition > slideCount) {
       throw new Error("Seleção de slide inválida.");
+    }
+    if (!personalPlaylistFileAvailable(selected)) {
+      throw new Error(`O arquivo "${selected.name}" não foi encontrado. Ele pode ter sido movido ou apagado.`);
+    }
+    if (switchingStudies && projectionState.personalPresentationId !== selected.id) rememberLivePersonalSlide();
+    personalPlaylist = rememberPersonalPlaylistSlide(selectPersonalPlaylistRecord(personalPlaylist, selected.id), selected.id, slidePosition, slideCount);
+    syncSelectedPersonalPresentation();
+    savePersonalPlaylist();
+    if (switchingStudies && projectionState.personalPresentationId === selected.id
+      && projectionState.slidePosition === slidePosition && projectionState.slideCount === slideCount) {
+      return projectionState;
     }
     projectionState = {
       ...projectionState,
@@ -1220,7 +1380,9 @@ function registerIpc() {
   ipcMain.handle("projection:navigate", (event, direction: unknown) => {
     assertOperatorOrProjection(event);
     if (direction !== -1 && direction !== 1) throw new Error("Direção de navegação inválida");
-    return navigateLiveSlide(direction);
+    const next = navigateLiveSlide(direction);
+    rememberLivePersonalSlide();
+    return next;
   });
 
   ipcMain.handle("settings:setSlideBackground", (event, source: unknown) => {

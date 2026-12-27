@@ -67,6 +67,9 @@ type StandbyNoticeItem = {
 };
 type PersonalPresentation = { id: string; name: string; format: "pdf" | "pptx" };
 type PersonalPresentationBytes = PersonalPresentation & { bytes: Uint8Array };
+type PersonalPlaylistItem = PersonalPresentation & { available: boolean; lastSlidePosition: number; slideCount: number };
+type PersonalPlaylist = { items: PersonalPlaylistItem[]; selectedId: string | null };
+type PersonalPlaylistAddResult = PersonalPlaylist & { rejected: number };
 
 type SyncStatusInfo = {
   state: "offline" | "syncing" | "updated" | "pending";
@@ -106,8 +109,14 @@ const api = {
   },
   showBibleVerses: (bookId: string, chapter: number, verses: number[]): Promise<ProjectionState> =>
     ipcRenderer.invoke("projection:showBibleVerses", bookId, chapter, verses),
-  choosePersonalPresentation: (): Promise<PersonalPresentation | null> => ipcRenderer.invoke("personal:choose"),
-  clearPersonalPresentation: (): Promise<void> => ipcRenderer.invoke("personal:clear"),
+  choosePersonalPresentation: (): Promise<PersonalPlaylistAddResult | null> => ipcRenderer.invoke("personal:choose"),
+  getPersonalPlaylist: (): Promise<PersonalPlaylist> => ipcRenderer.invoke("personal:playlist"),
+  selectPersonalPresentation: (id: string): Promise<PersonalPlaylist> => ipcRenderer.invoke("personal:select", id),
+  removePersonalPresentation: (id: string): Promise<PersonalPlaylist> => ipcRenderer.invoke("personal:remove", id),
+  movePersonalPresentation: (id: string, direction: -1 | 1): Promise<PersonalPlaylist> => ipcRenderer.invoke("personal:move", id, direction),
+  rememberPersonalSlide: (id: string, slidePosition: number, slideCount: number): Promise<PersonalPlaylist> =>
+    ipcRenderer.invoke("personal:remember", id, slidePosition, slideCount),
+  clearPersonalPresentation: (): Promise<PersonalPlaylist> => ipcRenderer.invoke("personal:clear"),
   listStandbyNotices: (): Promise<StandbyNoticeItem[]> => ipcRenderer.invoke("standby:listNotices"),
   selectDbStandbyNotice: (id: string): Promise<ProjectionState> => ipcRenderer.invoke("standby:selectDbNotice", id),
   chooseStandbyNotice: (): Promise<ProjectionState> => ipcRenderer.invoke("standby:chooseNotice"),

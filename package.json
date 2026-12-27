@@ -10,7 +10,7 @@
     "start": "electron .",
     "package:win": "npm run build && electron-builder --win && node scripts/keep-current-release.mjs",
     "server": "npm --prefix server start",
-    "test": "npm run test:server && npm run test:sync && npm run test:preload && npm run test:song-number && npm run test:header-transition && npm run test:song-font-size && npm run test:bible-playlist && npm run test:song-search",
+    "test": "npm run test:server && npm run test:sync && npm run test:preload && npm run test:song-number && npm run test:header-transition && npm run test:song-font-size && npm run test:bible-playlist && npm run test:song-search && npm run test:personal-playlist",
     "test:server": "npm --prefix server test",
     "test:sync": "tsc -p tsconfig.electron.json && node --disable-warning=ExperimentalWarning tests/sync.test.mjs",
     "test:preload": "node tests/preload-api.test.mjs",
@@ -18,7 +18,8 @@
     "test:header-transition": "node tests/projection-header-transition.test.mjs",
     "test:song-font-size": "node tests/song-font-size.test.mjs",
     "test:bible-playlist": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON tests/bible-playlist.test.mjs",
-    "test:song-search": "tsc -p tsconfig.electron.json && node --disable-warning=ExperimentalWarning tests/song-search.test.mjs"
+    "test:song-search": "tsc -p tsconfig.electron.json && node --disable-warning=ExperimentalWarning tests/song-search.test.mjs",
+    "test:personal-playlist": "tsc -p tsconfig.electron.json && node --disable-warning=ExperimentalWarning tests/personal-playlist.test.mjs"
   },
   "dependencies": {
     "@meshesha/pptxjs": "2.0.0",

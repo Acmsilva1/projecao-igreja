@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import packageInfo from "../../package.json";
 import appIconUrl from "../../build/icon.png";
-import { PersonalSlidesPanel } from "./PersonalSlidesPanel";
+import { PersonalSlidesPanel, type PersonalPlaylistPanelItem } from "./PersonalSlidesPanel";
 import {
   addBiblePlaylistItem,
   canProjectBibleFromPlaylist,
@@ -803,6 +803,11 @@ export function App() {
   const [personalPresentation, setPersonalPresentation] = useState<PersonalPresentation | null>(null);
   const [personalSlidePosition, setPersonalSlidePosition] = useState(1);
   const [personalSlideCount, setPersonalSlideCount] = useState(0);
+  const [personalPlaylist, setPersonalPlaylist] = useState<PersonalPlaylistPanelItem[]>([]);
+  const personalPlaylistRef = useRef<PersonalPlaylistPanelItem[]>([]);
+  const personalPresentationRef = useRef<PersonalPresentation | null>(null);
+  const personalSlidePositionRef = useRef(1);
+  const pendingPersonalProjectRef = useRef<string | null>(null);
   const [selectedBookId, setSelectedBookId] = useState("");
   const [bookQuery, setBookQuery] = useState("");
   const [bookFilterFocused, setBookFilterFocused] = useState(false);
@@ -851,6 +856,15 @@ export function App() {
       : () => {};
     const unsubscribeData = window.projectionApp.onDataChanged(() => setDataRevision((value) => value + 1));
     return () => { unsubscribe(); unsubscribeSync(); unsubscribeIllustrated(); unsubscribeData(); };
+  }, [projectionView]);
+
+  useEffect(() => {
+    if (projectionView || typeof window.projectionApp.getPersonalPlaylist !== "function") return;
+    window.projectionApp.getPersonalPlaylist()
+      .then((stored) => {
+        applyPersonalPlaylist(stored);
+      })
+      .catch(() => undefined);
   }, [projectionView]);
 
   useEffect(() => {
@@ -1040,7 +1054,10 @@ export function App() {
     setBookDropdownOpen(false);
   };
   const operatorPanelLocked = songScreenLocked;
-  const personalSelectionBlocked = songProjectionActive || personalProjectionActive;
+  const personalSelectionBlocked = false;
+  const personalPresentationMissing = Boolean(personalPresentation && personalPlaylist.some((item) => item.id === personalPresentation.id && !item.available));
+  personalPresentationRef.current = personalPresentation;
+  personalSlidePositionRef.current = personalSlidePosition;
   const personalProjectionBlocked = projectionLocked && !personalProjectionActive;
   const showingIllustrated = Boolean(
     selectedSong && songViewMode === "illustrated" && selectedSong.illustratedSlides && selectedSong.illustratedSlides.length > 0,
@@ -1422,7 +1439,7 @@ export function App() {
       return;
     }
     if (libraryMode === "personal" && personalSlideCount) {
-      setPersonalSlidePosition((position) => Math.max(1, Math.min(personalSlideCount, position + direction)));
+      navigatePersonalPreview(direction);
       return;
     }
     if (!selectedSong) return;
@@ -1435,13 +1452,45 @@ export function App() {
     setSelectedPosition(positions[nextIndex] ?? 1);
   }
 
-  async function choosePersonalPresentation() {
-    try {
-      const selected = await window.projectionApp.choosePersonalPresentation();
-      if (!selected) return;
-      setPersonalPresentation(selected);
+  function storePersonalPlaylistItems(items: PersonalPlaylistPanelItem[]) {
+    personalPlaylistRef.current = items;
+    setPersonalPlaylist(items);
+  }
+
+  function showPersonalPlaylistItem(item: PersonalPlaylistPanelItem | null) {
+    pendingPersonalProjectRef.current = null;
+    if (!item) {
+      setPersonalPresentation(null);
       setPersonalSlidePosition(1);
       setPersonalSlideCount(0);
+      return;
+    }
+    const sameItem = personalPresentationRef.current?.id === item.id;
+    setPersonalPresentation({ id: item.id, name: item.name, format: item.format });
+    if (sameItem) return;
+    setPersonalSlideCount(item.slideCount);
+    setPersonalSlidePosition(item.slideCount > 0 ? Math.min(Math.max(1, item.lastSlidePosition), item.slideCount) : Math.max(1, item.lastSlidePosition));
+  }
+
+  function applyPersonalPlaylist(next: { items: PersonalPlaylistPanelItem[]; selectedId: string | null }, previewSelected = true) {
+    storePersonalPlaylistItems(next.items);
+    if (!previewSelected) return;
+    const selected = next.items.find((item) => item.id === next.selectedId) ?? null;
+    showPersonalPlaylistItem(selected);
+  }
+
+  async function projectPersonalPlaylistItem(item: PersonalPlaylistPanelItem, slideCount: number, slidePosition: number) {
+    const position = Math.max(1, Math.min(slideCount, slidePosition));
+    setState(await window.projectionApp.showPersonalSlide(item.id, position, slideCount));
+  }
+
+  async function choosePersonalPresentation() {
+    try {
+      const added = await window.projectionApp.choosePersonalPresentation();
+      if (!added) return;
+      const liveId = state.contentType === "personal" ? state.personalPresentationId : null;
+      applyPersonalPlaylist(added, !liveId);
+      if (added.rejected > 0) showToast(added.rejected + " arquivo(s) ignorado(s): use PDF ou PPTX válido de até 120 MB.");
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível abrir o arquivo.");
@@ -1450,13 +1499,106 @@ export function App() {
 
   async function clearPersonalPresentation() {
     try {
-      await window.projectionApp.clearPersonalPresentation();
-      setPersonalPresentation(null);
-      setPersonalSlidePosition(1);
-      setPersonalSlideCount(0);
+      const cleared = await window.projectionApp.clearPersonalPresentation();
+      applyPersonalPlaylist(cleared);
       setError("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Não foi possível limpar o arquivo selecionado.");
+      setError(reason instanceof Error ? reason.message : "Não foi possível limpar a lista de Estudos.");
+    }
+  }
+
+  async function openPersonalPlaylistItem(id: string, project: boolean) {
+    const item = personalPlaylistRef.current.find((entry) => entry.id === id);
+    if (!item) return;
+    if (!item.available) {
+      showToast("O arquivo \"" + item.name + "\" não foi encontrado. Ele pode ter sido movido ou apagado.");
+      return;
+    }
+    const livePersonal = state.mode === "CONTENT" && state.contentType === "personal";
+    if (livePersonal && state.personalPresentationId === id) return;
+    if (project && personalProjectionBlocked) {
+      showToast("Há outra projeção ativa. Pressione Esc para voltar ao lobby.");
+      return;
+    }
+    try {
+      const next = await window.projectionApp.selectPersonalPresentation(id);
+      storePersonalPlaylistItems(next.items);
+      const fresh = next.items.find((entry) => entry.id === id) ?? item;
+      showPersonalPlaylistItem(fresh);
+      setError("");
+      if (!project) return;
+      if (fresh.slideCount > 0) {
+        await projectPersonalPlaylistItem(fresh, fresh.slideCount, fresh.lastSlidePosition);
+      } else {
+        pendingPersonalProjectRef.current = id;
+      }
+    } catch (reason) {
+      pendingPersonalProjectRef.current = null;
+      setError(reason instanceof Error ? reason.message : "Não foi possível abrir este arquivo da lista.");
+    }
+  }
+
+  function stepPersonalPlaylistDeck(direction: -1 | 1) {
+    const items = personalPlaylistRef.current;
+    const livePersonal = state.mode === "CONTENT" && state.contentType === "personal";
+    const baseId = livePersonal ? state.personalPresentationId : personalPresentationRef.current?.id ?? null;
+    const index = baseId ? items.findIndex((item) => item.id === baseId) : -1;
+    if (index < 0) return;
+    const target = items[index + direction];
+    if (!target) return;
+    void openPersonalPlaylistItem(target.id, false);
+  }
+
+  async function movePersonalPlaylistItem(id: string, direction: -1 | 1) {
+    try {
+      const next = await window.projectionApp.movePersonalPresentation(id, direction);
+      storePersonalPlaylistItems(next.items);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível reordenar a lista.");
+    }
+  }
+
+  async function removePersonalPlaylistItem(id: string) {
+    try {
+      const wasPreviewed = personalPresentationRef.current?.id === id;
+      const next = await window.projectionApp.removePersonalPresentation(id);
+      const livePersonal = state.mode === "CONTENT" && state.contentType === "personal";
+      applyPersonalPlaylist(next, wasPreviewed && !livePersonal);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível remover o arquivo da lista.");
+    }
+  }
+
+  function navigatePersonalPreview(direction: -1 | 1) {
+    const nextPosition = Math.max(1, Math.min(personalSlideCount || 1, personalSlidePosition + direction));
+    setPersonalSlidePosition(nextPosition);
+    const current = personalPresentationRef.current;
+    if (current && personalSlideCount > 0 && nextPosition !== personalSlidePosition) {
+      window.projectionApp.rememberPersonalSlide(current.id, nextPosition, personalSlideCount)
+        .then((next) => storePersonalPlaylistItems(next.items))
+        .catch(() => undefined);
+    }
+  }
+
+  function handlePersonalSlideCount(count: number) {
+    setPersonalSlideCount(count);
+    const current = personalPresentationRef.current;
+    if (!current || count < 1) return;
+    const item = personalPlaylistRef.current.find((entry) => entry.id === current.id);
+    const pending = pendingPersonalProjectRef.current === current.id;
+    const position = Math.max(1, Math.min(count, pending ? item?.lastSlidePosition ?? 1 : personalSlidePositionRef.current));
+    if (pending) {
+      pendingPersonalProjectRef.current = null;
+      setPersonalSlidePosition(position);
+      projectPersonalPlaylistItem(item ?? { ...current, available: true, lastSlidePosition: position, slideCount: count }, count, position)
+        .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Não foi possível projetar este slide."));
+      return;
+    }
+    if (personalSlidePositionRef.current > count) setPersonalSlidePosition(count);
+    if (item && (item.slideCount !== count || item.lastSlidePosition !== position)) {
+      window.projectionApp.rememberPersonalSlide(current.id, position, count)
+        .then((next) => storePersonalPlaylistItems(next.items))
+        .catch(() => undefined);
     }
   }
 
@@ -1616,7 +1758,7 @@ export function App() {
         <nav className="top-nav" aria-label="Biblioteca">
           <button className={`nav-item${libraryMode === "songs" ? " active" : ""}`} disabled={personalProjectionActive} onClick={() => setLibraryMode("songs")}><span>♫</span> Louvores <span className="nav-count song-count-tag">{bootstrap?.songCount ?? "—"}</span>{personalProjectionActive && <span className="nav-lock" title="Louvores bloqueados durante Estudos">🔒</span>}</button>
           <button className={`nav-item${libraryMode === "bible" ? " active" : ""}`} disabled={songProjectionActive || personalProjectionActive} onClick={() => setLibraryMode("bible")}><span className="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 6.2C9.4 4.7 6.4 4.5 3 5.4v13c3.4-.9 6.4-.7 9 1m0-13.2c2.6-1.5 5.6-1.7 9-0.8v13c-3.4-.9-6.4-.7-9 1m0-13.2v13.2"/><path d="M6.3 8.4c1.1-.2 2.2-.1 3.2.2m5 0c1-.3 2.1-.4 3.2-.2"/></svg></span> Bíblia <span className="nav-count bible-count-tag">{bootstrap?.books.length ?? 66}</span>{(songProjectionActive || personalProjectionActive) && <span className="nav-lock" title="Bíblia bloqueada durante esta projeção">🔒</span>}</button>
-          <button className={`nav-item${libraryMode === "personal" ? " active" : ""}`} disabled={songProjectionActive || personalProjectionActive} onClick={() => setLibraryMode("personal")}><span className="nav-icon studies-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4.5h16v12H4zM9 20h6M12 16.5V20"/><path d="m10 8.2 5 2.3-5 2.3z"/></svg></span> Estudos{(songProjectionActive || personalProjectionActive) && <span className="nav-lock" title="Estudos bloqueados durante esta projeção">🔒</span>}</button>
+          <button className={`nav-item${libraryMode === "personal" ? " active" : ""}`} onClick={() => setLibraryMode("personal")}><span className="nav-icon studies-nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4.5h16v12H4zM9 20h6M12 16.5V20"/><path d="m10 8.2 5 2.3-5 2.3z"/></svg></span> Estudos</button>
           <button className={`nav-item${libraryMode === "templates" ? " active" : ""}`} onClick={() => setLibraryMode("templates")}><span aria-hidden="true">▧</span> Templates</button>
           <div className="top-appearance-actions" aria-label="Personalização da projeção">
             <button className="background-button" title="Escolher a fonte usada nos louvores e na Bíblia projetados" onClick={() => setFontModalOpen(true)}>Fontes</button>
@@ -1709,7 +1851,7 @@ export function App() {
         <section className={`library-panel${libraryMode === "bible" ? " bible-panel" : ""}`}>
           <div className="eyebrow">PAINEL DO OPERADOR</div>
           <h1>{libraryMode === "songs" ? "Louvores" : libraryMode === "bible" ? "Bíblia" : libraryMode === "personal" ? "Estudos" : "Templates"}</h1>
-          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : libraryMode === "bible" ? "Escolha livro, capítulo e versículo e adicione à lista. Projete pela lista com ▶ ou dois cliques." : libraryMode === "personal" ? "Abra um PDF ou PPTX do computador, confira cada slide e projete quando estiver pronto." : "Escolha os temas dos slides e o aviso que aparece durante a espera."}</p>
+          <p className="intro">{libraryMode === "songs" ? "Busque um louvor e escolha uma sugestão para ver a prévia das estrofes." : libraryMode === "bible" ? "Escolha livro, capítulo e versículo e adicione à lista. Projete pela lista com ▶ ou dois cliques." : libraryMode === "personal" ? "Adicione PDFs e PPTX à lista de reprodução, escolha o arquivo e projete. Só o ▶ de cada item coloca aquele arquivo na tela." : "Escolha os temas dos slides e o aviso que aparece durante a espera."}</p>
           {libraryMode === "songs" ? <>
           <div className="search-area">
             <label className="search-box">
@@ -1974,6 +2116,14 @@ export function App() {
             </div>
           </div> : libraryMode === "personal" ? <PersonalSlidesPanel
             presentation={personalPresentation}
+            presentationMissing={personalPresentationMissing}
+            playlist={personalPlaylist}
+            livePresentationId={personalProjectionActive ? state.personalPresentationId : null}
+            onSelectItem={(id) => void openPersonalPlaylistItem(id, false)}
+            onProjectItem={(id) => void openPersonalPlaylistItem(id, true)}
+            onMoveItem={(id, direction) => void movePersonalPlaylistItem(id, direction)}
+            onRemoveItem={(id) => void removePersonalPlaylistItem(id)}
+            onStepDeck={stepPersonalPlaylistDeck}
             slidePosition={personalSlidePosition}
             slideCount={personalSlideCount}
             projectionActive={personalProjectionActive}
@@ -1983,10 +2133,10 @@ export function App() {
             onClear={() => void clearPersonalPresentation()}
             onNavigate={(direction) => {
               if (personalProjectionActive) void window.projectionApp.navigateLive(direction);
-              else setPersonalSlidePosition((position) => Math.max(1, Math.min(personalSlideCount || 1, position + direction)));
+              else navigatePersonalPreview(direction);
             }}
             onProject={() => void startPersonalProjection()}
-            onSlideCount={setPersonalSlideCount}
+            onSlideCount={handlePersonalSlideCount}
             SlideRenderer={PersonalSlideRenderer}
           /> : <TemplatesPanel state={state}
             notices={standbyNotices}

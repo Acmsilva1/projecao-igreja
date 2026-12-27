@@ -67,6 +67,9 @@ type StandbyNoticeItem = {
 };
 type PersonalPresentation = { id: string; name: string; format: "pdf" | "pptx" };
 type PersonalPresentationBytes = PersonalPresentation & { bytes: Uint8Array };
+type PersonalPlaylistItem = PersonalPresentation & { available: boolean; lastSlidePosition: number; slideCount: number };
+type PersonalPlaylist = { items: PersonalPlaylistItem[]; selectedId: string | null };
+type PersonalPlaylistAddResult = PersonalPlaylist & { rejected: number };
 
 type SyncStatusInfo = {
   state: "offline" | "syncing" | "updated" | "pending";
@@ -103,8 +106,13 @@ interface Window {
     syncIllustratedPack: () => Promise<IllustratedCacheStatusInfo>;
     onIllustratedStatus: (callback: (status: IllustratedCacheStatusInfo) => void) => () => void;
     showBibleVerses: (bookId: string, chapter: number, verses: number[]) => Promise<ProjectionState>;
-    choosePersonalPresentation: () => Promise<PersonalPresentation | null>;
-    clearPersonalPresentation: () => Promise<void>;
+    choosePersonalPresentation: () => Promise<PersonalPlaylistAddResult | null>;
+    getPersonalPlaylist: () => Promise<PersonalPlaylist>;
+    selectPersonalPresentation: (id: string) => Promise<PersonalPlaylist>;
+    removePersonalPresentation: (id: string) => Promise<PersonalPlaylist>;
+    movePersonalPresentation: (id: string, direction: -1 | 1) => Promise<PersonalPlaylist>;
+    rememberPersonalSlide: (id: string, slidePosition: number, slideCount: number) => Promise<PersonalPlaylist>;
+    clearPersonalPresentation: () => Promise<PersonalPlaylist>;
     listStandbyNotices: () => Promise<StandbyNoticeItem[]>;
     selectDbStandbyNotice: (id: string) => Promise<ProjectionState>;
     chooseStandbyNotice: () => Promise<ProjectionState>;

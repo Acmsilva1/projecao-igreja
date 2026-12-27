@@ -635,3 +635,25 @@ button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-o
 .bible-mode .bible-selection-tools .bible-size-quick { flex: 0 0 100%; margin-left: 0; padding-top: 8px; border-top: 1px solid #26372b; }
 .bible-mode .bible-browser { gap: 10px; }
 .bible-mode .bible-verse-list { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+
+.personal-playlist { flex-shrink: 0; display: flex; flex-direction: column; border: 1px solid #2e3341; border-radius: 9px; padding: 12px 12px 10px; background: #1417208c; }
+.personal-playlist-heading { padding: 0 3px 10px; }
+.personal-playlist-list { flex: none; max-height: 196px; }
+.personal-deck-step { border: 1px solid #4a4430; border-radius: 6px; padding: 5px 9px; background: #211f17; color: #e8cf86; font-size: 10px; font-weight: 600; cursor: pointer; }
+.personal-deck-step:hover:not(:disabled) { border-color: #d4b247; background: #342d19; }
+.personal-deck-step:disabled { opacity: .42; cursor: not-allowed; }
+.personal-playlist-item.selected { border-color: #d2a638; background: #d2a63818; }
+.personal-playlist-item .playlist-index { color: #e0c26a; }
+.personal-playlist-item.is-live { border-color: #6fd193; box-shadow: inset 3px 0 0 #6fd193; }
+.personal-playlist-item.is-live .playlist-copy small { color: #9fe2b4; font-weight: 700; }
+.personal-playlist-item.is-missing .playlist-copy small { color: #f0a0a8; }
+.personal-playlist-item.is-missing .playlist-copy strong { color: #b9a3a6; text-decoration: line-through; }
+.personal-playlist-order { flex: 0 0 auto; display: grid; gap: 2px; }
+.personal-playlist-move { width: 20px; height: 14px; border: 1px solid #393e4c; border-radius: 4px; padding: 0; background: #1b1e28; color: #b9bdca; font-size: 7px; line-height: 1; cursor: pointer; }
+.personal-playlist-move:hover:not(:disabled) { border-color: #d4b247; color: #f3d36d; }
+.personal-playlist-move:disabled { opacity: .3; cursor: not-allowed; }
+.personal-queue-project { border-color: #655a34; background: #262317; color: #f3d36d; }
+.personal-queue-project:hover:not(:disabled) { border-color: #d4b247; background: #342d19; }
+.personal-queue-project:disabled { opacity: .45; cursor: not-allowed; }
+.personal-queue-project.is-live { border-color: #57c486; background: #193323; color: #a8e4bc; }
+.personal-missing-state span { color: #f0a0a8; }
