@@ -14,6 +14,7 @@ import {
   type BiblePlaylistItem,
 } from "./biblePlaylist";
 import type { PersonalPresentation } from "./PersonalSlideRenderer";
+import { isInstrumentalLine, isVoiceMarkerSegment, normalizeSongText, songColumnRows } from "./songTextFormat";
 
 const PersonalSlideRenderer = lazy(() => import("./PersonalSlideRenderer").then((module) => ({ default: module.PersonalSlideRenderer })));
 
@@ -103,33 +104,57 @@ function slideBackgroundLabel(source: ProjectionState["slideBackgroundSource"]) 
   return "Azul profundo";
 }
 
-function SongTextContent({ text, projected = false }: { text: string; projected?: boolean }) {
-  const lines = text.replace(/(?:\r?\n)+$/, "").split("\n");
-  const isChorus = lines.some(isChorusLabel);
-  return <span className={`song-text-lines${isChorus ? " is-chorus" : ""}${projected ? " projected-song-lines" : ""}`}>
-    {lines.map((line, index) => {
-      const normalized = line.trim().toLocaleUpperCase("pt-BR");
-      const isInstrumental = normalized === "INSTRUMENTOS";
-      const isMarker = isChorusLabel(normalized) || isInstrumental || normalized === "BIS" || isRepeatMarker(normalized);
-      const markerClass = projected ? "projected-song-marker" : "song-text-marker";
-      const noteClass = projected ? "projected-instrument-note" : "song-instrument-note";
-      const segments = line.split(/(\[[HMT]\]|\([^()\r\n]+\))/gi);
-      return <Fragment key={`${index}-${line}`}>{index > 0 && <br />}<span className={isMarker ? markerClass : "song-text-line"}>
-        {isInstrumental && <span className={noteClass} aria-hidden="true">♪</span>}
-        {segments.map((segment, segmentIndex) => {
-          const isVoiceMarker = /^(?:\[[HMTSV]\]|\([HMTSV]\))$/i.test(segment);
-          const isInlineRepeat = !isMarker && /^\(\s*(?:\d+\s*X|X\s*\d+)(?:\s+(?:NO\s+)?(?:FINAL|IN[ÍI]CIO))?\s*\)$/i.test(segment);
-          const isParenthetical = !isMarker && /^\([^()\r\n]+\)$/.test(segment) && !isInlineRepeat;
-          const finalLabel = !isMarker ? /^(\s*)(FINAL)(?=$|[\s:/-])(.*)$/i.exec(segment) : null;
-          if (isVoiceMarker) return <span className="song-voice-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
-          if (isInlineRepeat) return <span className="song-repeat-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
-          if (finalLabel) return <Fragment key={`${segmentIndex}-${segment}`}>{finalLabel[1]}<span className={projected ? "projected-song-final-label" : "song-final-label"}>{finalLabel[2]}</span>{finalLabel[3]}</Fragment>;
-          if (isParenthetical) return <span className="song-parenthetical-highlight" key={`${segmentIndex}-${segment}`}>{segment}</span>;
-          return segment;
-        })}
-        {isInstrumental && <span className={noteClass} aria-hidden="true">♪</span>}
-      </span></Fragment>;
+function InstrumentIcon({ className }: { className: string }) {
+  return <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M9 17.5V5.2l10-2v11.6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    <path d="M9 8.4l10-2" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    <ellipse cx="6.6" cy="17.8" rx="2.7" ry="2.1" transform="rotate(-18 6.6 17.8)" fill="currentColor" />
+    <ellipse cx="16.6" cy="15.1" rx="2.7" ry="2.1" transform="rotate(-18 16.6 15.1)" fill="currentColor" />
+  </svg>;
+}
+
+function SongLineContent({ line, projected, markerClass, noteClass }: { line: string; projected: boolean; markerClass: string; noteClass: string }) {
+  const normalized = line.trim().toLocaleUpperCase("pt-BR");
+  const isInstrumental = isInstrumentalLine(line);
+  const isMarker = isChorusLabel(normalized) || isInstrumental || normalized === "BIS" || isRepeatMarker(normalized);
+  const segments = line.split(/(\[[HMTSV]\]|\([^()\r\n]+\))/gi);
+  return <span className={isMarker ? markerClass : "song-text-line"}>
+    {isInstrumental && <InstrumentIcon className={noteClass} />}
+    {segments.map((segment, segmentIndex) => {
+      const isVoiceMarker = isVoiceMarkerSegment(segment);
+      const isInlineRepeat = !isMarker && /^\(\s*(?:\d+\s*X|X\s*\d+)(?:\s+(?:NO\s+)?(?:FINAL|IN[ÍI]CIO))?\s*\)$/i.test(segment);
+      const isParenthetical = !isMarker && /^\([^()\r\n]+\)$/.test(segment) && !isInlineRepeat;
+      const finalLabel = !isMarker ? /^(\s*)(FINAL)(?=$|[\s:/-])(.*)$/i.exec(segment) : null;
+      if (isVoiceMarker) return <span className="song-voice-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
+      if (isInlineRepeat) return <span className="song-repeat-marker" key={`${segmentIndex}-${segment}`}>{segment}</span>;
+      if (finalLabel) return <Fragment key={`${segmentIndex}-${segment}`}>{finalLabel[1]}<span className={projected ? "projected-song-final-label" : "song-final-label"}>{finalLabel[2]}</span>{finalLabel[3]}</Fragment>;
+      if (isParenthetical) return <span className="song-parenthetical-highlight" key={`${segmentIndex}-${segment}`}>{segment}</span>;
+      return segment;
     })}
+    {isInstrumental && <InstrumentIcon className={noteClass} />}
+  </span>;
+}
+
+function SongTextContent({ text, projected = false }: { text: string; projected?: boolean }) {
+  const lines = normalizeSongText(text).replace(/(?:\r?\n)+$/, "").split("\n");
+  const isChorus = lines.some(isChorusLabel);
+  const markerClass = projected ? "projected-song-marker" : "song-text-marker";
+  const noteClass = projected ? "projected-instrument-note" : "song-instrument-note";
+  const columns = songColumnRows(lines);
+  if (columns) {
+    return <span className={`song-text-lines song-columns${isChorus ? " is-chorus" : ""}${projected ? " projected-song-lines" : ""}`}>
+      {columns.map((row, index) => <Fragment key={`${index}-${row.left}`}>
+        {row.right === null
+          ? <span className="song-column-span"><SongLineContent line={row.left} projected={projected} markerClass={markerClass} noteClass={noteClass} /></span>
+          : <>
+            <span className="song-column-left"><SongLineContent line={row.left} projected={projected} markerClass={markerClass} noteClass={noteClass} /></span>
+            <span className="song-column-right"><SongLineContent line={row.right} projected={projected} markerClass={markerClass} noteClass={noteClass} /></span>
+          </>}
+      </Fragment>)}
+    </span>;
+  }
+  return <span className={`song-text-lines${isChorus ? " is-chorus" : ""}${projected ? " projected-song-lines" : ""}`}>
+    {lines.map((line, index) => <Fragment key={`${index}-${line}`}>{index > 0 && <br />}<SongLineContent line={line} projected={projected} markerClass={markerClass} noteClass={noteClass} /></Fragment>)}
   </span>;
 }
 
@@ -1489,7 +1514,13 @@ export function App() {
     try {
       const rawSong = selectedSong?.id === songId ? selectedSong : await window.projectionApp.getSong(songId);
       if (!rawSong) return;
-      const { song, mode } = await prepareSongMode(rawSong);
+      const prepared = await prepareSongMode(rawSong);
+      let { song, mode } = prepared;
+      // O botão de play respeita o "Modo texto" escolhido pelo operador para o louvor aberto (CIAs inclusive).
+      if (selectedSong?.id === song.id && songViewMode === "text" && song.slides.length > 0 && mode !== "text") {
+        mode = "text";
+        setSongViewMode("text");
+      }
       setSelectedSong(song);
       setSelectedPosition(1);
       await window.projectionApp.showSongSlide(song.id, 1, mode);
