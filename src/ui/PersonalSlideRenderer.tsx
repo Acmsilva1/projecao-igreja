@@ -4,6 +4,7 @@ import { PptxViewer as PptxViewerComponent, type PptxViewer as PptxViewerInstanc
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy, type RenderTask } from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import "@meshesha/pptxjs/style.css";
+import { applyPowerPointTextLayout, readPptxTextLayouts, type SlideTextLayouts } from "./pptxTextLayout";
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -233,6 +234,11 @@ export function PersonalSlideRenderer({
   const pptxBusyRef = useRef(false);
   const pptxAnimationsRef = useRef<Animation[]>([]);
   const pptxLoadedRef = useRef(false);
+  const pptxTextLayoutsRef = useRef<SlideTextLayouts[]>([]);
+
+  const applyTextLayout = () => {
+    applyPowerPointTextLayout(pptxIncomingRef.current, pptxTextLayoutsRef.current);
+  };
 
   const fitPptxSlide = () => {
     const viewer = pptxViewerRef.current;
@@ -256,9 +262,13 @@ export function PersonalSlideRenderer({
     window.projectionApp.readPersonalPresentation(presentation.id)
       .then(async (selectedFile) => {
         if (cancelled) return;
-        setFile(selectedFile.format === "pptx"
-          ? { ...selectedFile, bytes: normalizePptxBytes(selectedFile.bytes) }
-          : selectedFile);
+        if (selectedFile.format === "pptx") {
+          const normalized = normalizePptxBytes(selectedFile.bytes);
+          pptxTextLayoutsRef.current = readPptxTextLayouts(normalized);
+          setFile({ ...selectedFile, bytes: normalized });
+        } else {
+          setFile(selectedFile);
+        }
         if (selectedFile.format === "pdf") {
           const document = await getDocument({ data: selectedFile.bytes }).promise;
           if (cancelled) {
@@ -292,12 +302,16 @@ export function PersonalSlideRenderer({
     };
     const observer = new ResizeObserver(fitWhenLaidOut);
     observer.observe(container);
+    const mutations = new MutationObserver(() => applyTextLayout());
+    mutations.observe(container, { childList: true, subtree: true });
+    applyTextLayout();
     window.addEventListener("resize", fitWhenLaidOut);
     window.visualViewport?.addEventListener("resize", fitWhenLaidOut);
     fitWhenLaidOut();
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      mutations.disconnect();
       window.removeEventListener("resize", fitWhenLaidOut);
       window.visualViewport?.removeEventListener("resize", fitWhenLaidOut);
     };
@@ -486,6 +500,7 @@ export function PersonalSlideRenderer({
         if (animate) capturePptxOutgoing();
         viewer.goTo(target - 1);
         fitPptxSlide();
+        applyTextLayout();
         const activeSlide = incoming.querySelector(".pptxjs-slide-wrap.pptxjs-active") ?? incoming;
         await waitForImages(activeSlide);
         await nextFrame();
@@ -554,7 +569,10 @@ export function PersonalSlideRenderer({
                 const currentIndex = (pptxViewerRef.current as unknown as { currentIndex?: number } | null)?.currentIndex;
                 pptxShownPositionRef.current = typeof currentIndex === "number" ? currentIndex + 1 : slidePositionRef.current;
                 onSlideCount?.(presentationData.slides.length);
-                requestAnimationFrame(fitPptxSlide);
+                requestAnimationFrame(() => {
+                  fitPptxSlide();
+                  applyTextLayout();
+                });
                 const pending = pptxPendingPositionRef.current;
                 if (pending !== null && pending !== pptxShownPositionRef.current) void processPptxQueue();
               }}

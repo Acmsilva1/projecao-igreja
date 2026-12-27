@@ -22,6 +22,15 @@ import {
   type PersonalPlaylistStore,
 } from "./personalPlaylist";
 import {
+  parseBiblePlaylist,
+  parseSongPlaylist,
+  readBiblePlaylistFile,
+  readSongPlaylistFile,
+  reconcileSongPlaylist,
+  writeJsonFileAtomic,
+  type SavedSongItem,
+} from "./savedPlaylists";
+import {
   ensureIllustratedTableLocal,
   ensureSongIllustratedCached,
   getIllustratedCacheStats,
@@ -1183,6 +1192,56 @@ function registerIpc() {
     selectedPersonalPresentation = null;
     savePersonalPlaylist();
     return personalPlaylistView();
+  });
+
+  ipcMain.handle("playlists:getSongs", (event) => {
+    assertOperator(event);
+    const stored = readSongPlaylistFile(path.join(app.getPath("userData"), "song-playlist.json"));
+    if (!database) return stored;
+    const db = database;
+    let illustrated = false;
+    try {
+      illustrated = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='song_illustrated_slides'").get());
+    } catch {
+      illustrated = false;
+    }
+    return reconcileSongPlaylist(stored, (id) => {
+      try {
+        const row = db.prepare(
+          illustrated
+            ? "SELECT s.id, s.number, s.title, (SELECT count(*) FROM song_slides sl WHERE sl.song_id=s.id) AS slide_count, EXISTS(SELECT 1 FROM song_illustrated_slides sis WHERE sis.song_id=s.id) AS is_illustrated FROM songs s WHERE s.id=?"
+            : "SELECT s.id, s.number, s.title, (SELECT count(*) FROM song_slides sl WHERE sl.song_id=s.id) AS slide_count FROM songs s WHERE s.id=?",
+        ).get(id) as SavedSongItem | undefined;
+        return row ?? null;
+      } catch {
+        return stored.items.find((item) => item.id === id) ?? null;
+      }
+    });
+  });
+
+  ipcMain.handle("playlists:saveSongs", (event, payload: unknown) => {
+    assertOperator(event);
+    try {
+      fs.mkdirSync(app.getPath("userData"), { recursive: true });
+      writeJsonFileAtomic(path.join(app.getPath("userData"), "song-playlist.json"), parseSongPlaylist(payload));
+    } catch {
+      // A lista continua valendo nesta sessão mesmo se o disco recusar a gravação.
+    }
+  });
+
+  ipcMain.handle("playlists:getBible", (event) => {
+    assertOperator(event);
+    return readBiblePlaylistFile(path.join(app.getPath("userData"), "bible-playlist.json"));
+  });
+
+  ipcMain.handle("playlists:saveBible", (event, payload: unknown) => {
+    assertOperator(event);
+    try {
+      fs.mkdirSync(app.getPath("userData"), { recursive: true });
+      writeJsonFileAtomic(path.join(app.getPath("userData"), "bible-playlist.json"), parseBiblePlaylist(payload));
+    } catch {
+      // A lista continua valendo nesta sessão mesmo se o disco recusar a gravação.
+    }
   });
 
   ipcMain.handle("personal:read", async (event, id: unknown) => {

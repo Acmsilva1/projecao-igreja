@@ -113,6 +113,10 @@ interface Window {
     movePersonalPresentation: (id: string, direction: -1 | 1) => Promise<PersonalPlaylist>;
     rememberPersonalSlide: (id: string, slidePosition: number, slideCount: number) => Promise<PersonalPlaylist>;
     clearPersonalPresentation: () => Promise<PersonalPlaylist>;
+    getSavedSongPlaylist?: () => Promise<{ items: SongSummary[]; selectedId: string | null }>;
+    saveSongPlaylist?: (playlist: { items: SongSummary[]; selectedId: string | null }) => Promise<void>;
+    getSavedBiblePlaylist?: () => Promise<{ items: Array<{ id: string; bookId: string; bookName: string; chapter: number; verseNumbers: number[]; lastVerseNumbers: number[] }>; selectedId: string | null }>;
+    saveBiblePlaylist?: (playlist: { items: Array<{ id: string; bookId: string; bookName: string; chapter: number; verseNumbers: number[]; lastVerseNumbers: number[] }>; selectedId: string | null }) => Promise<void>;
     listStandbyNotices: () => Promise<StandbyNoticeItem[]>;
     selectDbStandbyNotice: (id: string) => Promise<ProjectionState>;
     chooseStandbyNotice: () => Promise<ProjectionState>;

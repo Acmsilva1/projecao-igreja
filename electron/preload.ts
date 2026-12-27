@@ -117,6 +117,10 @@ const api = {
   rememberPersonalSlide: (id: string, slidePosition: number, slideCount: number): Promise<PersonalPlaylist> =>
     ipcRenderer.invoke("personal:remember", id, slidePosition, slideCount),
   clearPersonalPresentation: (): Promise<PersonalPlaylist> => ipcRenderer.invoke("personal:clear"),
+  getSavedSongPlaylist: (): Promise<{ items: SongSummary[]; selectedId: string | null }> => ipcRenderer.invoke("playlists:getSongs"),
+  saveSongPlaylist: (playlist: { items: SongSummary[]; selectedId: string | null }): Promise<void> => ipcRenderer.invoke("playlists:saveSongs", playlist),
+  getSavedBiblePlaylist: (): Promise<{ items: Array<{ id: string; bookId: string; bookName: string; chapter: number; verseNumbers: number[]; lastVerseNumbers: number[] }>; selectedId: string | null }> => ipcRenderer.invoke("playlists:getBible"),
+  saveBiblePlaylist: (playlist: { items: Array<{ id: string; bookId: string; bookName: string; chapter: number; verseNumbers: number[]; lastVerseNumbers: number[] }>; selectedId: string | null }): Promise<void> => ipcRenderer.invoke("playlists:saveBible", playlist),
   listStandbyNotices: (): Promise<StandbyNoticeItem[]> => ipcRenderer.invoke("standby:listNotices"),
   selectDbStandbyNotice: (id: string): Promise<ProjectionState> => ipcRenderer.invoke("standby:selectDbNotice", id),
   chooseStandbyNotice: (): Promise<ProjectionState> => ipcRenderer.invoke("standby:chooseNotice"),

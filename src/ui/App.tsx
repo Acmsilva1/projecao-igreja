@@ -822,6 +822,7 @@ export function App() {
   const [selectedMultiVerses, setSelectedMultiVerses] = useState<number[]>([]);
   const [biblePlaylist, setBiblePlaylist] = useState<BiblePlaylistItem[]>([]);
   const [selectedBiblePlaylistId, setSelectedBiblePlaylistId] = useState<string | null>(null);
+  const [savedPlaylistsHydrated, setSavedPlaylistsHydrated] = useState(0);
   const [liveBibleItemId, setLiveBibleItemId] = useState<string | null>(null);
   const liveBibleItemIdRef = useRef<string | null>(null);
   const biblePanelFollowsLiveRef = useRef(true);
@@ -857,6 +858,70 @@ export function App() {
     const unsubscribeData = window.projectionApp.onDataChanged(() => setDataRevision((value) => value + 1));
     return () => { unsubscribe(); unsubscribeSync(); unsubscribeIllustrated(); unsubscribeData(); };
   }, [projectionView]);
+
+  const songPlaylistHydratedRef = useRef(false);
+  const biblePlaylistHydratedRef = useRef(false);
+
+  useEffect(() => {
+    if (projectionView) return;
+    let cancelled = false;
+    const readLocal = (key: string) => {
+      try { return JSON.parse(window.localStorage.getItem(key) || "null"); } catch { return null; }
+    };
+    const songLoad = typeof window.projectionApp.getSavedSongPlaylist === "function"
+      ? window.projectionApp.getSavedSongPlaylist()
+      : Promise.resolve(readLocal("song-playlist"));
+    const bibleLoad = typeof window.projectionApp.getSavedBiblePlaylist === "function"
+      ? window.projectionApp.getSavedBiblePlaylist()
+      : Promise.resolve(readLocal("bible-playlist"));
+    Promise.allSettled([songLoad, bibleLoad]).then(([songsResult, bibleResult]) => {
+      if (cancelled) return;
+      if (songsResult.status === "fulfilled" && songsResult.value && Array.isArray(songsResult.value.items)) {
+        const items = songsResult.value.items.filter((song: SongSummary) => song && typeof song.id === "string" && typeof song.title === "string");
+        if (items.length > 0) {
+          setPlaylist((current) => (current.length > 0 ? current : items));
+          const selectedId = songsResult.value.selectedId;
+          if (selectedId && items.some((song: SongSummary) => song.id === selectedId)) {
+            setSelectedPlaylistSongId((current) => current ?? selectedId);
+          }
+        }
+      }
+      songPlaylistHydratedRef.current = songsResult.status === "fulfilled";
+      if (bibleResult.status === "fulfilled" && bibleResult.value && Array.isArray(bibleResult.value.items)) {
+        const items = bibleResult.value.items.filter((item: BiblePlaylistItem) => item && typeof item.id === "string" && Array.isArray(item.verseNumbers));
+        if (items.length > 0) {
+          setBiblePlaylist((current) => (current.length > 0 ? current : items));
+          const selectedId = bibleResult.value.selectedId;
+          if (selectedId && items.some((item: BiblePlaylistItem) => item.id === selectedId)) {
+            setSelectedBiblePlaylistId((current) => current ?? selectedId);
+          }
+        }
+      }
+      biblePlaylistHydratedRef.current = bibleResult.status === "fulfilled";
+      setSavedPlaylistsHydrated((value) => value + 1);
+    });
+    return () => { cancelled = true; };
+  }, [projectionView]);
+
+  useEffect(() => {
+    if (projectionView || !songPlaylistHydratedRef.current) return;
+    const payload = { items: playlist, selectedId: selectedPlaylistSongId };
+    if (typeof window.projectionApp.saveSongPlaylist === "function") {
+      void window.projectionApp.saveSongPlaylist(payload).catch(() => undefined);
+      return;
+    }
+    try { window.localStorage.setItem("song-playlist", JSON.stringify(payload)); } catch { /* Sem armazenamento local disponivel. */ }
+  }, [projectionView, playlist, selectedPlaylistSongId, savedPlaylistsHydrated]);
+
+  useEffect(() => {
+    if (projectionView || !biblePlaylistHydratedRef.current) return;
+    const payload = { items: biblePlaylist, selectedId: selectedBiblePlaylistId };
+    if (typeof window.projectionApp.saveBiblePlaylist === "function") {
+      void window.projectionApp.saveBiblePlaylist(payload).catch(() => undefined);
+      return;
+    }
+    try { window.localStorage.setItem("bible-playlist", JSON.stringify(payload)); } catch { /* Sem armazenamento local disponivel. */ }
+  }, [projectionView, biblePlaylist, selectedBiblePlaylistId, savedPlaylistsHydrated]);
 
   useEffect(() => {
     if (projectionView || typeof window.projectionApp.getPersonalPlaylist !== "function") return;
