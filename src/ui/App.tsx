@@ -1,7 +1,7 @@
 import { Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import packageInfo from "../../package.json";
 import appIconUrl from "../../build/icon.png";
-import { PersonalSlidesPanel, type PersonalPlaylistPanelItem } from "./PersonalSlidesPanel";
+import { PersonalPlaylistSidebar, PersonalSlidesPanel, type PersonalPlaylistPanelItem } from "./PersonalSlidesPanel";
 import {
   addBiblePlaylistItem,
   canProjectBibleFromPlaylist,
@@ -1793,6 +1793,20 @@ export function App() {
       </aside>}
       <div className={`workspace${operatorPanelLocked ? " projection-locked" : ""}`}>
         <aside className="sidebar">
+          {libraryMode === "personal" && <PersonalPlaylistSidebar
+            presentation={personalPresentation}
+            playlist={personalPlaylist}
+            livePresentationId={personalProjectionActive ? state.personalPresentationId : null}
+            projectionActive={personalProjectionActive}
+            otherProjectionActive={personalProjectionBlocked}
+            selectionBlocked={personalSelectionBlocked}
+            onChoose={() => void choosePersonalPresentation()}
+            onClear={() => void clearPersonalPresentation()}
+            onSelectItem={(id) => void openPersonalPlaylistItem(id, false)}
+            onProjectItem={(id) => void openPersonalPlaylistItem(id, true)}
+            onRemoveItem={(id) => void removePersonalPlaylistItem(id)}
+            onStepDeck={stepPersonalPlaylistDeck}
+          />}
           {libraryMode === "bible" && <>
           <div className="playlist-heading"><div><p className="section-label">SEQUÊNCIA</p><h2>Lista de reprodução</h2></div><span className="playlist-heading-trailing"><button className="playlist-clear" disabled={biblePlaylist.length === 0} onClick={clearBiblePlaylist} title="Apagar todas as referências da lista (a projeção continua no ar)">Limpar</button><span className="playlist-count">{biblePlaylist.length}</span></span></div>
           <div className="playlist-list" aria-label="Lista de reprodução de versículos">
@@ -2119,18 +2133,12 @@ export function App() {
             presentationMissing={personalPresentationMissing}
             playlist={personalPlaylist}
             livePresentationId={personalProjectionActive ? state.personalPresentationId : null}
-            onSelectItem={(id) => void openPersonalPlaylistItem(id, false)}
-            onProjectItem={(id) => void openPersonalPlaylistItem(id, true)}
-            onMoveItem={(id, direction) => void movePersonalPlaylistItem(id, direction)}
-            onRemoveItem={(id) => void removePersonalPlaylistItem(id)}
-            onStepDeck={stepPersonalPlaylistDeck}
             slidePosition={personalSlidePosition}
             slideCount={personalSlideCount}
             projectionActive={personalProjectionActive}
             otherProjectionActive={personalProjectionBlocked}
             selectionBlocked={personalSelectionBlocked}
             onChoose={() => void choosePersonalPresentation()}
-            onClear={() => void clearPersonalPresentation()}
             onNavigate={(direction) => {
               if (personalProjectionActive) void window.projectionApp.navigateLive(direction);
               else navigatePersonalPreview(direction);
