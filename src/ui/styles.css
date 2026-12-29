@@ -222,8 +222,7 @@ kbd { border: 1px solid #363b4a; border-radius: 5px; padding: 3px 6px; color: #8
 .background-option-preview { position: relative; aspect-ratio: 16/9; display: grid; place-items: center; overflow: hidden; border: 1px solid #434958; border-radius: 6px; background-color: #074875; background-size: cover; background-position: center; color: #ffe36a; }
 .slide-theme-blue-night { background-color: #06244a; background-image: radial-gradient(ellipse at 18% 15%, #277bb055, transparent 47%), linear-gradient(135deg, #051a3b 0%, #073d70 54%, #092a55 100%); }
 .slide-theme-blue-ocean { background-color: #07507e; background-image: radial-gradient(ellipse at 80% 12%, #43b9d655, transparent 42%), linear-gradient(145deg, #06426c 0%, #0877a7 52%, #063e72 100%); }
-.slide-theme-blue-deep { background-color: #062c61; background-image: radial-gradient(ellipse at 50% 110%, #147fc055, transparent 48%), linear-gradient(120deg, #031c49 0%, #064f87 50%, #052959 100%); }
-.projection-canvas.slide-theme-blue-night,.projection-canvas.slide-theme-blue-ocean,.projection-canvas.slide-theme-blue-deep { background-repeat: no-repeat; background-size: cover; background-position: center; }
+.projection-canvas.slide-theme-blue-night,.projection-canvas.slide-theme-blue-ocean { background-repeat: no-repeat; background-size: cover; background-position: center; }
 .background-option-preview > span { border-radius: 4px; padding: 3px 5px; background: #001a2c88; font-size: 8px; font-weight: 800; letter-spacing: .12em; text-shadow: 0 1px 4px #000; }
 .background-option-watermark { position: absolute; right: 4%; bottom: 6%; width: 26%; max-height: 22%; object-fit: contain; opacity: .5; pointer-events: none; }
 .custom-background-preview { background: linear-gradient(135deg, #252b3a, #151923); color: #a8a5ff; }
@@ -686,3 +685,135 @@ button:focus-visible,input:focus-visible { outline: 2px solid #aaa5ff; outline-o
 .personal-preview-fit { position: relative; width: min(100cqw - 20px, (100cqh - 20px) * 16 / 9); aspect-ratio: 16 / 9; overflow: hidden; border-radius: 6px; background: #000; box-shadow: 0 6px 24px #0009; }
 .personal-preview-fit > .personal-slide-renderer { width: 100%; height: 100%; }
 @media (max-width: 1180px) { .personal-mode .workspace { grid-template-columns: minmax(220px, .8fr) minmax(0, 1.25fr) minmax(260px, .85fr); } .personal-mode .library-panel { padding: 14px 14px 12px; } }
+.projection-canvas.projection-canvas.bible-icm { display: block; padding: 0; background-color: #fff; background-repeat: no-repeat; color: #000; }
+.projection-canvas.projection-canvas.bible-icm > .projected-title-strip.bible-strip { position: absolute; top: 0; left: 0; width: 100%; height: 10%; min-height: 0; margin: 0; padding: 0 18%; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; background: none; box-shadow: none; text-align: center; }
+.projection-canvas.projection-canvas > div.projected-title-strip > span { display: block; color: #ffe5e5; font: 700 clamp(7px, 2.4cqh, 36px)/1 var(--projection-font-family, 'Segoe UI'), sans-serif; letter-spacing: normal; text-align: left; position: absolute; left: 3%; top: 50%; transform: translateY(-50%); }
+.projection-canvas.projection-canvas.bible-icm > .projected-title-strip.bible-strip > strong { grid-column: 1; width: 100%; max-height: 10cqh; color: #fff; text-align: center; text-shadow: none; font-size: clamp(11px, var(--bible-ref-size, 6.9cqh), 130px); line-height: 1.1; }
+.projection-canvas.projection-canvas.bible-icm > .projection-slide-body,
+.projection-canvas.projection-canvas.bible-icm > .projection-text-stage { position: absolute; top: 11%; bottom: 20%; left: var(--bible-pad-x, 12%); right: var(--bible-pad-x, 12%); width: auto; overflow: hidden; }
+.projection-canvas.projection-canvas.bible-icm .projected-text.projected-verses { max-width: 100%; color: #000000; text-shadow: none; text-align: center; }
+.projection-canvas.projection-canvas.bible-icm .projected-verses .projected-verse,
+.projection-canvas.projection-canvas.bible-icm .projected-verses .projected-verse-number { color: #000000; text-shadow: none; }
+.projection-canvas.projection-canvas.bible-icm .projected-verses .projected-verse .projected-verse-number { color: #8C1D18; font-weight: 800; text-shadow: none; }
+.bible-theme-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.template-background-sample.bible-theme-sample { color: #000; background-size: 100% 100%; background-repeat: no-repeat; }
+.template-background-sample.bible-theme-sample-blue { color: #fff; }
+.bible-theme-sample > .bible-theme-sample-title { position: absolute; top: 0; left: 18%; right: 18%; height: 11%; display: grid; place-items: center; color: #fff; font-size: 9px; font-weight: 700; white-space: nowrap; }
+.bible-theme-sample-blue > .bible-theme-sample-title { left: 0; right: 0; height: 16%; background: linear-gradient(180deg, #163a7a, #0a1f4d); }
+.projection-canvas.projection-canvas:not(.bible-icm) > div.projected-title-strip { position: absolute; top: 0; left: 0; width: 100%; height: 10%; min-height: 0; margin: 0; padding: 0 18%; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; box-sizing: border-box; }
+.projection-canvas.projection-canvas:not(.bible-icm) > div.projected-title-strip > span { position: absolute; left: 3%; top: 50%; transform: translateY(-50%); }
+.projection-canvas.projection-canvas:not(.bible-icm) > div.projected-title-strip > strong { grid-column: 1; width: 100%; max-height: 10cqh; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
+.projection-canvas.projection-canvas:not(.bible-icm) > div.projected-title-strip > .projection-header-logo { position: absolute; z-index: 3; left: 84.375%; top: 12.9630%; width: 12.8646%; height: 78.7037%; object-fit: contain; pointer-events: none; }
+.projection-canvas.projection-canvas:not(.bible-icm):has(> div.projected-title-strip) { padding-top: 13cqh; }
+
+.templates-page { --template-card-width: 220px; --template-card-gap: 12px; }
+.templates-page .templates-theme-grid,
+.templates-page .templates-theme-grid.bible-theme-grid,
+.templates-page .templates-extra-themes,
+.templates-page .transition-choice-grid,
+.templates-page .bible-size-grid,
+.templates-page .template-choice-row,
+.templates-page .standby-notice-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--template-card-width)), var(--template-card-width))); justify-content: start; align-items: stretch; gap: var(--template-card-gap); width: 100%; max-width: none; margin: 0; }
+.templates-page .theme-gallery-card,
+.templates-page .transition-choice,
+.templates-page .bible-size-choice,
+.templates-page .template-choice,
+.templates-page .notice-gallery-card { position: relative; display: flex; flex-direction: column; align-content: start; justify-content: flex-start; width: 100%; min-width: 0; margin: 0; padding: 5px; gap: 5px; border: 1px solid #343a49; border-radius: 7px; box-sizing: border-box; text-align: left; }
+.templates-page .theme-gallery-card.selected,
+.templates-page .transition-choice.selected,
+.templates-page .bible-size-choice.selected,
+.templates-page .template-choice.selected,
+.templates-page .notice-gallery-card.selected { border-color: #8d87ff; box-shadow: 0 0 0 1px #7770ec88; }
+.templates-page .theme-gallery-card > .template-background-sample,
+.templates-page .transition-choice > .transition-choice-sample,
+.templates-page .bible-size-choice > .bible-size-sample,
+.templates-page .template-choice > .standby-wallpaper-sample,
+.templates-page .template-choice > .standby-notice-sample,
+.templates-page .notice-gallery-card > .notice-thumb-frame { display: grid; place-items: center; flex: 0 0 auto; width: 100%; height: auto; min-height: 0; aspect-ratio: 16 / 9; margin: 0; border: 1px solid #343a49; border-radius: 6px; box-sizing: border-box; overflow: hidden; }
+.templates-page .theme-gallery-card-label,
+.templates-page .template-choice > strong { font-size: 11px; line-height: 1.35; }
+.templates-page .notice-gallery-label { display: block; width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.templates-page .transition-choice > strong,
+.templates-page .bible-size-choice > strong { font-size: 11px; line-height: 1.35; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; width: 100%; }
+.templates-page .transition-choice > small,
+.templates-page .bible-size-choice > small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; min-height: 2.7em; line-height: 1.35; }
+.templates-page .theme-gallery-card .background-option-watermark { background: transparent; }
+.templates-page .standby-notice-editor { justify-items: start; padding-left: 6px; }
+.templates-page .standby-notice-preview { width: min(100%, calc(var(--template-card-width) - 12px)); aspect-ratio: 16 / 9; }
+
+.library-panel.library-panel { padding: 16px 20px 16px; }
+.operator-panel-heading { flex-shrink: 0; display: flex; flex-direction: column; gap: 5px; min-width: 0; margin: 0 0 14px; }
+.library-panel.library-panel .operator-panel-heading > h1 { flex-shrink: 0; margin: 0; font-size: 26px; line-height: 1.2; }
+.library-panel.library-panel .operator-panel-heading > .eyebrow { display: block; order: 0; margin: 0; flex-shrink: 0; font-size: 10px; line-height: 1.3; }
+.library-panel.library-panel .operator-panel-heading > .intro { order: 0; min-width: 0; margin: 0; overflow: visible; white-space: normal; text-overflow: clip; font-size: 12px; line-height: 1.45; }
+.library-panel.library-panel .search-box { height: 38px; }
+.library-panel.library-panel .search-box > span { font-size: 19px; }
+.library-panel.library-panel .song-browser { grid-template-rows: minmax(0, 1fr); margin-top: 12px; }
+.song-detail.song-detail { padding: 14px; container-type: inline-size; }
+.song-detail.song-detail .song-detail-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 10px; height: auto; min-height: 0; flex: 0 0 auto; padding: 0 0 12px; overflow: visible; }
+.song-detail.song-detail .song-detail-titleblock { display: flex; align-items: baseline; gap: 8px; flex: 1 1 100%; min-width: 0; }
+.song-detail.song-detail .song-detail-meta { flex-shrink: 0; }
+.song-detail.song-detail .song-detail-heading h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; margin: 0; overflow: hidden; line-height: 1.25; }
+.song-detail.song-detail .song-detail-heading .song-size-quick { flex: 0 1 auto; flex-wrap: nowrap; justify-content: flex-start; margin-left: 0; gap: 3px; max-width: 100%; }
+.song-detail.song-detail .song-detail-heading .song-size-quick button { padding: 2px 6px; line-height: 1.4; }
+@container (min-width: 700px) {
+  .song-detail.song-detail .song-detail-titleblock { flex: 1 1 0; }
+  .song-detail.song-detail .song-detail-heading .song-size-quick { margin-left: auto; }
+}
+
+.song-detail .stanza-list.vertical-slide-list,
+.song-detail .illustrated-slide-cascade.vertical-slide-list { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; max-height: none; gap: 10px; overflow-x: hidden; overflow-y: auto; padding: 4px 7px 4px 4px; perspective: none; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #555b70 transparent; overflow-anchor: none; overscroll-behavior: contain; }
+.song-detail .vertical-slide-list > .stanza-card,
+.song-detail .vertical-slide-list > .illustrated-slide-card { position: relative; inset: auto; z-index: auto; display: flex; flex-direction: column; flex-shrink: 0; width: 100%; height: auto; min-height: 0; max-height: none; margin: 0; box-sizing: border-box; transform: none; opacity: 1; pointer-events: auto; border: 2px solid #3b4152; border-radius: 8px; box-shadow: none; background: #202431; transition: border-color .18s, background-color .18s, box-shadow .18s; }
+.song-detail .vertical-slide-list::after { content: ""; display: block; flex: 0 0 var(--slide-tail, calc(100% - 60px)); pointer-events: none; }
+.song-detail .vertical-slide-list > .stanza-card { padding: 12px 16px; }
+.song-detail .vertical-slide-list > .illustrated-slide-card { aspect-ratio: 16 / 9; max-height: 240px; }
+.song-detail .vertical-slide-list > .stanza-card:hover,
+.song-detail .vertical-slide-list > .illustrated-slide-card:hover { border-color: #777d99; }
+.song-detail .vertical-slide-list > .selected,
+.song-detail .vertical-slide-list > .selected:hover { border-color: #a9a2ff; background: linear-gradient(135deg, #302c55, #24243f); box-shadow: 0 0 0 1px #a9a2ff66, 0 0 16px #8b80ff66; }
+.song-detail .vertical-slide-list > .is-live,
+.song-detail .vertical-slide-list > .is-live:hover { border-color: #4ade80; box-shadow: 0 0 0 1px #4ade8066, 0 0 16px #4ade8055; }
+.song-detail .vertical-slide-list .stanza-card-heading { flex-shrink: 0; color: #c3c7d5; font-size: 10px; }
+.song-detail .vertical-slide-list .stanza-hint { color: #b0b5c4; font-size: 10px; }
+.stanza-heading-label { display: inline-flex; align-items: center; gap: 8px; }
+.slide-state-badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px; background: #a9a2ff; color: #17142e; font-size: 9px; font-weight: 800; line-height: 1.3; letter-spacing: .06em; }
+.slide-state-badge.is-live { background: #4ade80; color: #092814; }
+.illustrated-state-badge { position: absolute; top: 8px; left: 8px; z-index: 1; }
+.song-detail .vertical-slide-list .stanza-card p { flex: 0 0 auto; min-height: 0; margin: 8px 0 0; overflow: visible; white-space: pre-wrap; overflow-wrap: anywhere; color: #f4f5fa; font-size: 13px; line-height: 1.5; }
+.song-detail .vertical-slide-list .stanza-card .song-text-lines.song-columns { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); white-space: pre-wrap; }
+.song-detail .vertical-slide-list .illustrated-slide-thumb { width: 100%; height: 100%; aspect-ratio: auto; min-height: 0; }
+.song-detail .stanza-pager { margin-top: 10px; }
+.song-detail .stanza-pager .stanza-arrow { width: 28px; height: 28px; }
+.song-detail .stanza-pager .stanza-counter { padding: 3px 12px; }
+.song-detail .stanza-pager .stanza-counter strong:first-child { font-size: 15px; }
+
+.bible-mode .library-panel.library-panel .bible-selection-tools .bible-size-quick { padding-top: 3px; }
+.bible-mode .library-panel.library-panel .bible-verse { color: #f4f5fa; border-color: #343a49; }
+.bible-mode .library-panel.library-panel .bible-verse.selected { border-color: #aaa5ff; background: #302c55; box-shadow: inset 3px 0 0 #aaa5ff, 0 0 10px #8b80ff44; }
+.bible-mode .library-panel.library-panel .bible-verse p { color: #f4f5fa; font-size: 12px; }
+.personal-mode .personal-browser { margin-top: 0; gap: 7px; }
+.personal-mode .personal-browser-heading { padding: 6px 11px; }
+.personal-mode .personal-browser-heading > div:first-child { display: flex; align-items: baseline; gap: 8px; }
+.personal-mode .personal-browser-heading h2 { margin: 0; }
+.personal-mode .personal-browser .personal-file-summary { min-height: 32px; padding: 4px 10px; }
+@media (prefers-reduced-motion: reduce) {
+  .song-detail .vertical-slide-list > .stanza-card,
+  .song-detail .vertical-slide-list > .illustrated-slide-card { transition: none; }
+}
+.bible-mode .library-panel.library-panel .bible-verse-list { display: flex; flex-direction: column; }
+.bible-mode .library-panel.library-panel .bible-verse-list > .bible-verse { flex-shrink: 0; }
+.bible-mode .library-panel.library-panel .bible-verse-list::after { content: ""; display: block; flex: 0 0 calc(100% - 50px); pointer-events: none; }
+.stanza-heading-label { flex-shrink: 0; white-space: nowrap; }
+.song-detail .vertical-slide-list .stanza-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container (max-width: 380px) {
+  .song-detail.song-detail .song-detail-heading .song-size-quick { flex-wrap: wrap; gap: 2px; }
+  .song-detail.song-detail .song-detail-heading .song-size-quick > span { font-size: 8px; letter-spacing: 0; }
+  .song-detail.song-detail .song-detail-heading .song-size-quick button { padding: 2px 4px; font-size: 9px; }
+  .song-detail .vertical-slide-list .stanza-hint { display: none; }
+}
+
+.playlist-list > .playlist-item > .song-queue-project:not(.bible-queue-project):disabled,
+.playlist-list > .playlist-item > .song-queue-project:not(.bible-queue-project):disabled * { cursor: not-allowed; }
+.playlist-list > .playlist-item > .song-queue-project:not(.bible-queue-project):disabled:hover { border-color: #514c8c; background: #25223c; }
+.playlist-list > .playlist-item > .song-queue-project.is-locked:disabled:hover { border-color: #e6a95877; background: #3a2e1c; }

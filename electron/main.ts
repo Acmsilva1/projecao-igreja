@@ -46,7 +46,7 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-type SlideBackgroundSource = "church" | "blue-night" | "blue-ocean" | "blue-deep";
+type SlideBackgroundSource = "blue-night" | "blue-ocean";
 type StandbyMode = "wallpaper" | "notice";
 type ProjectionFont = "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia";
 type ProjectionTransition = "push" | "fade" | "zoom" | "wipe" | "none";
@@ -89,6 +89,7 @@ type ProjectionState = {
   slideBackgroundDataUrl: string | null;
   slideBackgroundSource: SlideBackgroundSource;
   projectionTemplate: "classic" | "red-title-strip";
+  bibleTheme: "blue" | "icm-red";
   standbyMode: StandbyMode;
   standbyNoticeId: string | null;
   standbyNoticeName: string | null;
@@ -124,7 +125,7 @@ let projectionState: ProjectionState = {
   songTitle: null, songMode: "text", illustratedImageUrl: null, slidePosition: null, slideCount: null,
   bibleBookId: null, bibleChapter: null, bibleStartVerse: null, bibleEndVerse: null, bibleVerseNumbers: [],
   personalPresentationId: null, personalPresentationName: null, personalPresentationFormat: null,
-  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "church", projectionTemplate: "red-title-strip", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push", bibleFontSize: "balanced", songFontSize: "balanced",
+  backgroundDataUrl: null, backgroundSource: null, slideBackgroundDataUrl: null, slideBackgroundSource: "blue-night", projectionTemplate: "red-title-strip", bibleTheme: "icm-red", standbyMode: "wallpaper", standbyNoticeId: null, standbyNoticeName: null, standbyNoticeFormat: null, standbyNoticeSource: null, standbyNoticeImageDataUrl: null, standbyNoticeText: null, standbyNoticePosition: 1, standbyNoticeSlideCount: 1, projectionFont: "Segoe UI", projectionTransition: "push", bibleFontSize: "balanced", songFontSize: "balanced",
   songBackgroundDataUrl: null, brandWatermarkDataUrl: null,
 };
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
@@ -317,19 +318,17 @@ function assertOperatorOrProjection(event: Electron.IpcMainInvokeEvent) {
 }
 
 function readSlideBackgroundSource(): SlideBackgroundSource {
-  if (!database) return "church";
+  if (!database) return "blue-night";
   const setting = database.prepare(
     "SELECT value_json FROM settings WHERE key='projection_background_source'",
   ).get() as { value_json: string } | undefined;
   if (setting) {
-    try {
-      const source = JSON.parse(setting.value_json) as unknown;
-      if (source === "church" || source === "blue-night" || source === "blue-ocean" || source === "blue-deep") return source;
-    } catch {
-      return "church";
-    }
+    let source: unknown = null;
+    try { source = JSON.parse(setting.value_json) as unknown; } catch {}
+    if (source === "blue-night" || source === "blue-ocean") return source;
   }
-  return "church";
+  writeSetting("projection_background_source", "blue-night");
+  return "blue-night";
 }
 
 function readSetting(key: string): unknown {
@@ -342,6 +341,10 @@ function readSetting(key: string): unknown {
 function writeSetting(key: string, value: unknown) {
   if (!database) throw new Error("Banco local indisponível");
   database.prepare(`INSERT INTO settings(key,value_json) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json`).run(key, JSON.stringify(value));
+}
+
+function readBibleTheme(): ProjectionState["bibleTheme"] {
+  return readSetting("bible_theme") === "blue" ? "blue" : "icm-red";
 }
 
 function readProjectionTemplate(): ProjectionState["projectionTemplate"] {
@@ -538,7 +541,6 @@ function readSongFontSize(): SongFontSize {
 }
 
 function resolveSlideBackground(source: SlideBackgroundSource) {
-  if (source === "church") return projectionState.songBackgroundDataUrl;
   return null;
 }
 
@@ -1446,7 +1448,7 @@ function registerIpc() {
 
   ipcMain.handle("settings:setSlideBackground", (event, source: unknown) => {
     assertOperator(event);
-    if (source !== "church" && source !== "blue-night" && source !== "blue-ocean" && source !== "blue-deep") throw new Error("Tema de fundo inválido");
+    if (source !== "blue-night" && source !== "blue-ocean") throw new Error("Tema de fundo inválido");
     if (!database) throw new Error("Banco local indisponível");
     writeSetting("projection_background_source", source);
     projectionState = {
@@ -1454,6 +1456,15 @@ function registerIpc() {
       slideBackgroundSource: source,
       slideBackgroundDataUrl: resolveSlideBackground(source),
     };
+    broadcastProjection();
+    return projectionState;
+  });
+
+  ipcMain.handle("settings:setBibleTheme", (event, theme: unknown) => {
+    assertOperator(event);
+    if (theme !== "blue" && theme !== "icm-red") throw new Error("Tema da Bíblia inválido");
+    writeSetting("bible_theme", theme);
+    projectionState = { ...projectionState, bibleTheme: theme };
     broadcastProjection();
     return projectionState;
   });
@@ -1554,6 +1565,7 @@ app.whenReady().then(async () => {
   projectionState.slideBackgroundSource = readSlideBackgroundSource();
   projectionState.slideBackgroundDataUrl = resolveSlideBackground(projectionState.slideBackgroundSource);
   projectionState.projectionTemplate = readProjectionTemplate();
+  projectionState.bibleTheme = readBibleTheme();
   applyStandbyNoticeToState();
   projectionState.projectionFont = readProjectionFont();
   projectionState.projectionTransition = readProjectionTransition();

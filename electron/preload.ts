@@ -20,8 +20,9 @@ type ProjectionState = {
   backgroundDataUrl: string | null;
   backgroundSource: "windows" | "custom" | null;
   slideBackgroundDataUrl: string | null;
-  slideBackgroundSource: "church" | "blue-night" | "blue-ocean" | "blue-deep";
+  slideBackgroundSource: "blue-night" | "blue-ocean";
   projectionTemplate: "classic" | "red-title-strip";
+  bibleTheme: "blue" | "icm-red";
   standbyMode: "wallpaper" | "notice";
   standbyNoticeId: string | null;
   standbyNoticeName: string | null;
@@ -133,6 +134,8 @@ const api = {
   standby: (): Promise<ProjectionState> => ipcRenderer.invoke("projection:standby"),
   setSlideBackground: (source: ProjectionState["slideBackgroundSource"]): Promise<ProjectionState> =>
     ipcRenderer.invoke("settings:setSlideBackground", source),
+  setBibleTheme: (theme: ProjectionState["bibleTheme"]): Promise<ProjectionState> =>
+    ipcRenderer.invoke("settings:setBibleTheme", theme),
   setStandbyMode: (mode: "wallpaper" | "notice"): Promise<ProjectionState> => ipcRenderer.invoke("settings:setStandbyMode", mode),
   setProjectionFont: (font: "Segoe UI" | "Arial" | "Verdana" | "Trebuchet MS" | "Georgia"): Promise<ProjectionState> =>
     ipcRenderer.invoke("settings:setProjectionFont", font),
