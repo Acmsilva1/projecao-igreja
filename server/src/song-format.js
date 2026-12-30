@@ -538,3 +538,196 @@ export function centerStanzaModel(model) {
     dirty: true,
   });
 }
+
+let nextRowSeq = 1;
+export function createSublineId() {
+  nextRowSeq += 1;
+  return "row-" + nextRowSeq;
+}
+
+export function modelToSublines(model) {
+  const m = model || { lyrics: "", extras: [] };
+  const rawLyrics = String(m.lyrics ?? "").replace(/\r\n?/g, "\n");
+  const activeExtras = (m.extras || []).filter((ex) => ex && String(ex.text || "").trim());
+  const hasLyrics = rawLyrics.trim().length > 0;
+  const rows = [];
+
+  if (!hasLyrics) {
+    if (!activeExtras.length) {
+      return [{ id: createSublineId(), type: "lyric", text: "", extras: [] }];
+    }
+    for (const ex of activeExtras) {
+      if (ex.sameLine && rows.length > 0 && rows[rows.length - 1].type === "block") {
+        rows[rows.length - 1].text = rows[rows.length - 1].text + " " + ex.text + (ex.trailingPunct || "");
+      } else {
+        rows.push({
+          id: createSublineId(),
+          type: "block",
+          text: ex.text + (ex.trailingPunct || ""),
+          kind: ex.kind || "block",
+          blankBefore: Boolean(ex.blankBefore),
+        });
+      }
+    }
+    return rows;
+  }
+
+  const lyricLines = rawLyrics.split("\n");
+  const lineCount = lyricLines.length;
+  const byLine = new Map();
+  for (let i = 1; i <= lineCount; i += 1) {
+    byLine.set(i, { before: [], inline: [], after: [] });
+  }
+
+  for (const ex of activeExtras) {
+    const lineNum = Math.min(Math.max(1, Number(ex.line) || 1), lineCount);
+    const pos = ["before", "start", "mid", "end", "after"].includes(ex.position) ? ex.position : "end";
+    if (pos === "before") byLine.get(lineNum).before.push(ex);
+    else if (pos === "after") byLine.get(lineNum).after.push(ex);
+    else byLine.get(lineNum).inline.push(ex);
+  }
+
+  const pushBlocks = (list) => {
+    for (const ex of list) {
+      if (ex.sameLine && rows.length > 0 && rows[rows.length - 1].type === "block") {
+        rows[rows.length - 1].text = rows[rows.length - 1].text + " " + ex.text + (ex.trailingPunct || "");
+      } else {
+        rows.push({
+          id: createSublineId(),
+          type: "block",
+          text: ex.text + (ex.trailingPunct || ""),
+          kind: ex.kind || "block",
+          blankBefore: Boolean(ex.blankBefore),
+        });
+      }
+    }
+  };
+
+  for (let i = 1; i <= lineCount; i += 1) {
+    const group = byLine.get(i);
+    pushBlocks(group.before);
+    rows.push({
+      id: createSublineId(),
+      type: "lyric",
+      text: lyricLines[i - 1],
+      extras: group.inline.map((ex) => ({
+        id: ex.id || createExtraId(),
+        text: ex.text,
+        kind: ex.kind || "text",
+        position: ["start", "mid", "end"].includes(ex.position) ? ex.position : "end",
+        afterWord: ex.afterWord || "",
+        trailingPunct: ex.trailingPunct || "",
+      })),
+    });
+    pushBlocks(group.after);
+  }
+
+  return rows;
+}
+
+export function sublinesToModel(rows, baseModel) {
+  const base = baseModel || {};
+  const rawList = Array.isArray(rows) ? rows.filter(Boolean) : [];
+
+  const isEmptyLyricRow = (row) =>
+    row.type === "lyric" &&
+    !String(row.text || "").trim() &&
+    !(row.extras || []).some((ex) => ex && String(ex.text || "").trim());
+
+  let start = 0;
+  let end = rawList.length;
+  while (start < end && isEmptyLyricRow(rawList[start])) start += 1;
+  while (end > start && isEmptyLyricRow(rawList[end - 1])) end -= 1;
+  const list = rawList.slice(start, end);
+
+  const lyricLines = [];
+  const rowLyricIndex = new Array(list.length).fill(-1);
+
+  for (let i = 0; i < list.length; i += 1) {
+    const row = list[i];
+    if (row.type === "lyric") {
+      lyricLines.push(cleanStanzaLine(row.text || "", false));
+      rowLyricIndex[i] = lyricLines.length;
+    }
+  }
+
+  const extras = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const row = list[i];
+    if (row.type === "lyric") {
+      const lineNum = rowLyricIndex[i];
+      for (const ex of row.extras || []) {
+        const raw = String(ex.text || "").trim();
+        if (!raw) continue;
+        const classified = classifyExtra(raw, ex.kind);
+        if (!classified.text) continue;
+        extras.push({
+          id: ex.id || createExtraId(),
+          text: classified.text,
+          kind: classified.kind,
+          line: lineNum,
+          position: ["start", "mid", "end"].includes(ex.position) ? ex.position : "end",
+          afterWord: ex.position === "mid" ? String(ex.afterWord || "").trim() : "",
+          trailingPunct: ex.trailingPunct || "",
+          sameLine: false,
+          blankBefore: false,
+        });
+      }
+    } else if (row.type === "block") {
+      const raw = String(row.text || "").trim();
+      if (!raw) continue;
+      let nextLyric = -1;
+      for (let j = i + 1; j < list.length; j += 1) {
+        if (rowLyricIndex[j] > 0) { nextLyric = rowLyricIndex[j]; break; }
+      }
+      let prevLyric = -1;
+      for (let j = i - 1; j >= 0; j -= 1) {
+        if (rowLyricIndex[j] > 0) { prevLyric = rowLyricIndex[j]; break; }
+      }
+      const lineNum = nextLyric > 0 ? nextLyric : (prevLyric > 0 ? prevLyric : 1);
+      const position = nextLyric > 0 ? "before" : (prevLyric > 0 ? "after" : "before");
+      const ownTokens = extractOwnLineTokens(raw);
+      if (ownTokens && ownTokens.length) {
+        ownTokens.forEach((tok, idx) => {
+          extras.push({
+            id: createExtraId(),
+            text: tok.text,
+            kind: tok.kind,
+            line: lineNum,
+            position,
+            afterWord: "",
+            trailingPunct: tok.trailingPunct || "",
+            sameLine: idx > 0,
+            blankBefore: idx === 0 ? Boolean(row.blankBefore) : false,
+          });
+        });
+      } else {
+        const classified = classifyExtra(raw, row.kind);
+        if (!classified.text) continue;
+        extras.push({
+          id: createExtraId(),
+          text: classified.text,
+          kind: classified.kind,
+          line: lineNum,
+          position,
+          afterWord: "",
+          trailingPunct: "",
+          sameLine: false,
+          blankBefore: Boolean(row.blankBefore),
+        });
+      }
+    }
+  }
+
+  const hasOnlyEmptyLyrics = lyricLines.every((l) => !l.trim());
+  const lyrics = hasOnlyEmptyLyrics && extras.length > 0 ? "" : lyricLines.join("\n");
+
+  return {
+    lyrics,
+    extras,
+    twoColumns: Boolean(base.twoColumns),
+    rawOriginal: base.rawOriginal ?? "",
+    dirty: base.dirty !== undefined ? Boolean(base.dirty) : true,
+    centered: Boolean(base.centered),
+  };
+}

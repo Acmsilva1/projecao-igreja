@@ -174,33 +174,26 @@ input.search-big{font-size:18px;padding:14px}
 .song-text-lines.song-columns{display:inline-grid;width:auto;max-width:100%;grid-template-columns:max-content max-content;column-gap:1.1em;justify-content:center;text-align:left;white-space:pre}
 .song-columns>.song-column-span{grid-column:1 / -1;text-align:center}
 .song-columns>span{min-width:0}
-.stanza-text.is-centered,.stanza-solo.is-centered,.stanza-readonly.is-centered{text-align:center}
-.icon-btn.center-btn{display:inline-flex;align-items:center;gap:4px}
+.stanza-readonly{display:block;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;font-family:"Segoe UI",system-ui,sans-serif;font-size:15px;font-weight:600;line-height:1.45;color:#e9eaf1;background:#151925;border:1px solid #2a2f3d;border-radius:8px;padding:12px 14px;min-height:48px;cursor:pointer;text-align:center;transition:border-color .12s,background .12s}
+.stanza-readonly:hover,.stanza-readonly:focus{border-color:#7770ec;background:#191e2e;outline:none}
+.stanza-readonly.is-empty{color:#858b9c;font-style:italic;font-weight:400}
+.stanza-readonly .song-text-lines{font-size:15px;line-height:1.45}
+.stanza-readonly .song-text-lines.song-columns{font-family:Consolas,monospace;font-size:14px}
+.stanza-badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;background:#23214a;border:1px solid #4d48a8;color:#c5c2ff;margin-left:8px}
+.stanza-edit-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:5px 12px;font-size:13px;font-weight:700;background:#5b54d6;border-color:#7770ec;color:#fff}
+.stanza-edit-btn:hover{filter:brightness(1.1)}
+.icon-btn.center-btn{display:inline-flex;align-items:center;gap:5px}
 .icon-btn.center-btn.is-active{border-color:#7770ec;color:#c5c2ff;background:#23214a}
 .icon-btn.undo-btn{border-color:#8a6a12;color:#ffdb70;background:#2a2414}
+.icon-btn.danger-btn{background:#261820;border-color:#693044;color:#ff9fb5}
+.icon-btn.danger-btn:hover:not(:disabled){background:#381f2c}
 .icon-btn svg{width:14px;height:14px;display:block;flex:0 0 auto}
-.stanzas-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
+.stanzas-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:4px 0 10px}
 .stanzas-toolbar-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.stanza-extras{margin-top:8px;padding:8px 10px;border:1px solid #262b3b;border-radius:8px;background:#0d1018}
-.stanza-extras-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
-.stanza-extras-title{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#9ea5ba}
-.two-cols-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#c5c2ff;cursor:pointer;margin:0}
-.two-cols-toggle input{width:15px;height:15px;accent-color:#7770ec;margin:0}
-.extras-list{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
-.extras-empty{font-size:12px;color:#72788b;margin:0 0 6px}
-.extra-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 7px;border-radius:7px;background:#151926;border:1px solid #262c3d}
-.extra-row input.extra-text-input{flex:1 1 150px;min-width:120px;padding:4px 8px;font-size:13px;font-weight:700;border-radius:6px;background:#0f131d;border:1px solid #30374c}
-.extra-row.extra-kind-voice input.extra-text-input{color:#68df99;border-color:#2f7a5a}
-.extra-row.extra-kind-repeat input.extra-text-input,.extra-row.extra-kind-block input.extra-text-input{color:#ffbb00;border-color:#8a6a12}
-.extra-row.extra-kind-text input.extra-text-input{color:#ffad55;border-color:#9e6224}
-.extra-row select,.extra-row input.extra-word-input{width:auto;max-width:100%;padding:4px 6px;font-size:12px;border-radius:6px;background:#0f131d;color:#d2d3de;border:1px solid #30374c}
-.extra-row input.extra-word-input{width:120px}
-.extra-remove-btn{padding:3px 8px;font-size:13px;line-height:1.1;background:#261820;border-color:#693044;color:#ff9fb5}
-.extra-add-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.extra-add-row input[data-extra-new-text]{flex:1 1 180px;min-width:140px;padding:6px 8px;font-size:13px;background:#151926}
-.extra-add-row select{width:auto;padding:6px 6px;font-size:12px;background:#151926;color:#d2d3de;border:1px solid #30374c;border-radius:6px}
-.extra-add-row button{padding:6px 10px;font-size:12px;font-weight:700}
-.stanza-modal-head-actions{display:flex;align-items:center;gap:6px}
+.two-cols-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;border:1px solid #393e4c;background:#1b1e28;font-size:13px;font-weight:600;color:#d2d3de;cursor:pointer;margin:0;white-space:nowrap}
+.two-cols-pill:has(input:checked){border-color:#7770ec;background:#23214a;color:#c5c2ff}
+.two-cols-pill input{width:15px;height:15px;accent-color:#7770ec;margin:0;flex:0 0 auto}
+.stanza-modal-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .song-text-lines.is-chorus{color:#ffe36a}
 .song-final-label,.projected-song-final-label{color:#ffe36a}
 .song-repeat-marker{color:#ffbb00;font-weight:800}
@@ -295,34 +288,90 @@ input.search-big{font-size:18px;padding:14px}
   .icon-btn { min-width: 36px; padding: 6px 7px; font-size: 13px; }
   .stanza-tools { gap: 4px; }
 }
-/* ===== Estrofes bloqueadas no celular + tela dedicada de uma estrofe ===== */
-.stanza-readonly{display:none}
-.stanza-edit-btn{display:none}
-.stanza-overlay{z-index:70;padding:0;align-items:stretch;justify-content:stretch;overflow:hidden;background:#10131b}
-.stanza-modal{width:100vw;max-width:100vw;height:100vh;height:100dvh;display:flex;flex-direction:column;background:#10131b}
-.stanza-modal-head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:max(10px,env(safe-area-inset-top)) 14px 10px;border-bottom:1px solid #262a36;background:#141822}
-.stanza-modal-head strong{font-size:18px}
-.stanza-modal-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:12px;overflow:hidden}
-.stanza-modal-body .chips-bar{position:static;flex:0 0 auto;margin:0}
-textarea.stanza-solo{flex:1 1 auto;min-height:0;height:auto;resize:none;overflow:auto;font-family:Consolas,monospace;font-size:16px;line-height:1.45;background:#171a24}
-.stanza-modal-foot{flex:0 0 auto;display:flex;gap:8px;padding:10px 12px;padding-bottom:max(12px,env(safe-area-inset-bottom));border-top:1px solid #262a36;background:#12151d}
-.stanza-modal-foot button{flex:1 1 0;min-height:48px;font-size:16px}
+/* ===== Modal centralizado de edição de estrofe (Desktop e Celular) ===== */
+.stanza-overlay{z-index:70;padding:20px;align-items:center;justify-content:center;overflow:auto;background:#05070cd9;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.stanza-modal{width:min(94vw,960px);max-width:960px;max-height:90vh;display:flex;flex-direction:column;background:#121621;border:1px solid #2e3447;border-radius:14px;box-shadow:0 24px 70px #000c;overflow:hidden}
+.stanza-modal-head{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 18px;border-bottom:1px solid #262a36;background:#161b28}
+.stanza-modal-head strong{font-size:18px;color:#fff;white-space:nowrap}
+.stanza-modal-body{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:10px;padding:14px 18px;overflow:auto}
+.stanza-modal-foot{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:12px 18px;border-top:1px solid #262a36;background:#12151d}
+.stanza-modal-foot .spacer{flex:1}
+.stanza-modal-foot button{min-height:40px;padding:8px 18px;font-size:15px}
+.sublines-columns-head{display:grid;grid-template-columns:30px minmax(0,1fr) 36px minmax(0,1fr);gap:8px;padding:0 2px 2px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#8c95b0}
+.sublines-columns-head span:first-child{grid-column:2}
+.sublines-columns-head span:last-child{grid-column:4}
+.sublines-list{display:flex;flex-direction:column;gap:8px}
+.subline-row{display:grid;grid-template-columns:30px minmax(0,1fr) 36px minmax(0,1fr);gap:8px;align-items:start}
+.subline-num{display:flex;align-items:center;justify-content:center;height:38px;border-radius:7px;background:#1a1f2e;border:1px solid #252b3d;color:#7e87a1;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;user-select:none}
+.subline-input{width:100%;box-sizing:border-box;height:38px;padding:7px 11px;border-radius:8px;background:#0e121c;border:1px solid #2b3145;color:#eef0f7;font-family:Consolas,monospace;font-size:15px;line-height:1.3}
+.subline-input:focus{border-color:#7770ec;outline:none;box-shadow:0 0 0 2px #7770ec33}
+.subline-input.is-centered{text-align:center}
+.subline-plus-btn{width:36px;height:38px;padding:0;border-radius:8px;border:1px solid #4966a8;background:#18233a;color:#9ec0ff;font-size:20px;font-weight:700;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .12s,border-color .12s}
+.subline-plus-btn:hover{background:#233357;border-color:#6e94e8}
+.subline-plus-btn.is-open{background:#2e4473;border-color:#8cb0ff;color:#fff}
+.subline-extras-cell{display:flex;flex-direction:column;gap:6px;min-width:0}
+.subline-extra-item{display:flex;align-items:center;gap:6px;min-width:0;flex-wrap:nowrap}
+.subline-extra-input{flex:1 1 0;min-width:0;height:38px;box-sizing:border-box;padding:7px 10px;border-radius:8px;font-family:Consolas,monospace;font-size:14px;font-weight:700;background:#151926;border:1px solid #30374c;color:#e9eaf1}
+.subline-extra-input:focus{outline:none;box-shadow:0 0 0 2px #ffffff22}
+.subline-extra-item.extra-kind-text .subline-extra-input{color:#ffad55;border-color:#9e6224;background:#1e160d}
+.subline-extra-item.extra-kind-repeat .subline-extra-input,.subline-extra-item.extra-kind-block .subline-extra-input{color:#ffbb00;border-color:#8a6a12;background:#1e1a0b}
+.subline-extra-item.extra-kind-voice .subline-extra-input{color:#68df99;border-color:#2f7a5a;background:#0e1d16}
+.subline-extra-badge{flex:0 0 auto;height:34px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.subline-extra-item.extra-kind-text .subline-extra-badge{color:#ffad55;border:1px solid #9e6224;background:#261a0e}
+.subline-extra-item.extra-kind-repeat .subline-extra-badge,.subline-extra-item.extra-kind-block .subline-extra-badge{color:#ffbb00;border:1px solid #8a6a12;background:#26200c}
+.subline-extra-item.extra-kind-voice .subline-extra-badge{color:#68df99;border:1px solid #2f7a5a;background:#13291f}
+.subline-extra-pos-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 8px;border-radius:7px;background:#101420;border:1px solid #2a3146;font-size:12px;color:#b2b8cb}
+.subline-extra-pos-row select,.subline-extra-pos-row input{width:auto;padding:4px 7px;font-size:12px;border-radius:6px;background:#171c2b;border:1px solid #343d57;color:#e9eaf1}
+.subline-extra-pos-row input{width:130px}
+.subline-extra-del{flex:0 0 auto;width:34px;height:34px;padding:0;border-radius:7px;background:#261820;border:1px solid #693044;color:#ff9fb5;font-size:16px;line-height:1;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.subline-extra-del:hover{background:#3a202e}
+.subline-popover{background:#151c2d;border:1px solid #4966a8;border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 28px #0009}
+.subline-popover-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:700;color:#dce4ff}
+.subline-popover-close{width:24px;height:24px;padding:0;border-radius:6px;background:#1f273d;border:1px solid #364366;color:#b8c4e6;font-size:14px;line-height:1;cursor:pointer}
+.subline-popover-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pop-btn{padding:5px 10px;border-radius:7px;font-size:12.5px;font-weight:700;cursor:pointer;line-height:1.2;white-space:nowrap}
+.pop-btn.kind-text{color:#ffad55;border:1px solid #9e6224;background:#261a0e}
+.pop-btn.kind-text:hover{background:#382513}
+.pop-btn.kind-repeat{color:#ffbb00;border:1px solid #8a6a12;background:#26200c}
+.pop-btn.kind-repeat:hover{background:#382f12}
+.pop-btn.kind-voice{color:#68df99;border:1px solid #2f7a5a;background:#13291f}
+.pop-btn.kind-voice:hover{background:#1b3b2c}
+.pop-pos-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-top:4px;border-top:1px solid #25304d;font-size:12px;color:#9ea9c7}
+.pop-pos-btn{padding:3px 9px;border-radius:6px;font-size:12px;font-weight:600;background:#1a2134;border:1px solid #313d5d;color:#c3cde8;cursor:pointer}
+.pop-pos-btn.is-active{background:#2c3b66;border-color:#7770ec;color:#fff}
+.pop-word-input{width:130px;padding:4px 7px;font-size:12px;border-radius:6px;background:#0e121c;border:1px solid #343f5e;color:#e9eaf1}
+.subline-block-row{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:9px;background:#1d190c;border:1px solid #6b5314}
+.subline-block-tag{flex:0 0 auto;padding:3px 8px;border-radius:6px;background:#2e260f;border:1px solid #8a6a12;color:#ffbb00;font-size:11px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+.subline-block-input{flex:1 1 0;min-width:0;height:34px;box-sizing:border-box;padding:5px 10px;border-radius:7px;background:#12100a;border:1px solid #6b5314;color:#ffbb00;font-family:Consolas,monospace;font-size:14px;font-weight:700}
+.subline-block-row.block-kind-voice{background:#0e1d16;border-color:#2f7a5a}
+.subline-block-row.block-kind-voice .subline-block-tag,.subline-block-row.block-kind-voice .subline-block-input{color:#68df99;border-color:#2f7a5a;background:#13291f}
+.subline-block-row.block-kind-text{background:#1e160d;border-color:#9e6224}
+.subline-block-row.block-kind-text .subline-block-tag,.subline-block-row.block-kind-text .subline-block-input{color:#ffad55;border-color:#9e6224;background:#261a0e}
+.sublines-footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;padding-top:10px;border-top:1px solid #222736}
+.sublines-footer button{padding:7px 13px;font-size:13px;font-weight:700}
+.sublines-tip{font-size:12px;color:#7e87a1;margin-left:auto}
+.block-picker-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;border-radius:9px;background:#18160d;border:1px solid #6b5314}
+.block-picker-bar[hidden]{display:none}
+.block-picker-label{font-size:12px;font-weight:700;color:#e6c45c;margin-right:4px}
+@media (max-width:700px){
+  .sublines-columns-head{display:none}
+  .subline-row{grid-template-columns:28px minmax(0,1fr) 38px;gap:6px}
+  .subline-extras-cell{grid-column:1 / -1;padding-left:34px}
+  .sublines-tip{margin-left:0;flex-basis:100%}
+}
 @media (max-width:640px){
-  .editor > .chips-bar{display:none}
-  .stanza > textarea.stanza-text{display:none;resize:none}
-  .stanza > .stanza-extras{display:none}
-  .stanza-modal-body .stanza-extras{margin-top:10px}
-  .extra-row,.extra-add-row{gap:6px}
-  .extra-row select,.extra-add-row select{min-height:36px;font-size:14px}
-  .extra-add-row input[data-extra-new-text]{min-height:36px;font-size:15px}
-  textarea{resize:none}
-  .stanza-readonly{display:block;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none;font-family:Consolas,monospace;font-size:16px;line-height:1.45;color:#e9eaf1;background:#171a24;border:1px solid #2a2f3d;border-radius:8px;padding:10px;min-height:48px;cursor:pointer}
-  .stanza-readonly.is-empty{color:#858b9c;font-style:italic;font-family:inherit}
+  .stanza-overlay{padding:0;align-items:stretch;justify-content:stretch;overflow:hidden;background:#10131b}
+  .stanza-modal{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:100dvh;border-radius:0;border:0}
+  .stanza-modal-head{padding:max(10px,env(safe-area-inset-top)) 12px 10px;gap:8px}
+  .stanza-modal-body{padding:12px}
+  .stanza-modal-foot{padding:10px 12px;padding-bottom:max(12px,env(safe-area-inset-bottom))}
+  .stanza-modal-foot .spacer{display:none}
+  .stanza-modal-foot button{flex:1 1 0;min-height:46px;font-size:16px}
   .stanza-head{flex-wrap:wrap}
   .stanza-tools{flex-wrap:wrap;justify-content:flex-end}
-  .stanza-edit-btn{display:inline-flex;align-items:center;justify-content:center;min-height:40px;padding:6px 14px;font-size:15px;font-weight:700;background:#5b54d6;border-color:#7770ec;color:#fff}
+  .stanza-edit-btn{min-height:38px;padding:6px 12px;font-size:14px}
+  textarea{resize:none}
 }
-@media (min-width:641px){ .stanza-overlay{display:none} }
 `;
 
 const CHIP_GROUPS = [
@@ -351,15 +400,14 @@ function editorMarkup(id) {
     '<label>Título<input data-field="title" maxlength="200" autocomplete="off" placeholder="Ex.: TEU POVO CLAMA"></label>' +
     "</div>" +
     '<label class="cias-toggle"><input type="checkbox" data-field="cias"> Infantil (<code>CIAS&nbsp;-&nbsp;</code>) — coloca o prefixo no título; na projeção o número fica oculto</label>' +
-    chipsBar() +
-    '<div class="stanzas-toolbar"><span class="muted" style="font-size:13px">Letra limpa na caixa principal; extras, repetições e parênteses no campo abaixo.</span>' +
+    '<div class="stanzas-toolbar"><span class="muted" style="font-size:13px">Clique em <strong>Editar estrofe</strong> (ou no card) para editar sublinhas e extras.</span>' +
     '<div class="stanzas-toolbar-group">' +
     '<button type="button" class="icon-btn center-btn" data-act="center-all" title="Centralizar todas as estrofes, limpar espaços avulsos e desativar duas colunas">' +
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M4 6.5h8M2.5 10h11M4.5 13.5h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Centralizar todas</button>' +
     '<button type="button" class="icon-btn undo-btn" data-act="undo-center-all" hidden>Desfazer</button>' +
     '</div></div>' +
     '<div class="stanzas" data-stanzas></div>' +
-    '<div class="stanza-actions"><button type="button" class="secondary" data-act="add-stanza">+ Adicionar estrofe</button>' +
+    '<div class="stanza-actions"><button type="button" class="secondary" data-act="add-stanza">+ Nova estrofe</button>' +
     '<button type="button" class="secondary" data-act="paste-toggle">Colar letra inteira e dividir</button></div>' +
     '<div class="paste-panel" data-paste-panel hidden><label>Cole a letra inteira. Separe as estrofes com uma linha em branco (ou uma linha com <code>---</code>).</label>' +
     '<textarea data-paste-text spellcheck="false"></textarea>' +
@@ -403,17 +451,31 @@ export function songHomePage({ notice = "", version, total = null, nextNumber = 
     '<button type="button" class="secondary" id="preview-next">Próxima →</button><button type="button" id="preview-close">Fechar prévia (Esc)</button></div>' +
     "</div></div>" +
     '<div class="overlay stanza-overlay" id="overlay-stanza" hidden><div class="stanza-modal" role="dialog" aria-modal="true" aria-labelledby="stanza-edit-title">' +
-    '<div class="stanza-modal-head"><strong id="stanza-edit-title">Editando Estrofe 1</strong>' +
+    '<div class="stanza-modal-head"><strong id="stanza-edit-title">Estrofe 1</strong>' +
     '<div class="stanza-modal-head-actions">' +
-    '<button type="button" class="icon-btn center-btn" id="stanza-edit-center" title="Centralizar estrofe e limpar espaços avulsos">' +
+    '<button type="button" class="icon-btn center-btn" id="stanza-edit-center" title="Centralizar estrofe, limpar espaços avulsos e desativar duas colunas">' +
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M4 6.5h8M2.5 10h11M4.5 13.5h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Centralizar</button>' +
     '<button type="button" class="icon-btn undo-btn" id="stanza-edit-undo" hidden>Desfazer</button>' +
+    '<label class="two-cols-pill"><input type="checkbox" id="stanza-edit-two-cols"><span>Duas colunas</span></label>' +
     '<button type="button" class="close-x" id="stanza-edit-close" aria-label="Cancelar edição da estrofe">×</button>' +
     '</div></div>' +
-    '<div class="stanza-modal-body">' + chipsBar() +
-    '<textarea id="stanza-edit-text" class="stanza-solo" spellcheck="false" placeholder="Digite apenas a letra da estrofe"></textarea>' +
-    '<div class="stanza-extras" id="stanza-edit-extras"></div></div>' +
-    '<div class="stanza-modal-foot"><button type="button" class="secondary" id="stanza-edit-cancel">Cancelar</button><button type="button" id="stanza-edit-done">Concluir</button></div>' +
+    '<div class="stanza-modal-body">' +
+    '<div class="sublines-columns-head"><span>Sublinha da letra</span><span>Extra / 2ª voz à frente (clique no "+")</span></div>' +
+    '<div class="sublines-list" id="stanza-sublines"></div>' +
+    '<div class="sublines-footer">' +
+    '<button type="button" class="secondary" id="stanza-add-subline">+ Nova sublinha</button>' +
+    '<button type="button" class="secondary" id="stanza-add-block-toggle">+ Linha de bloco (CORO / BIS / FINAL)</button>' +
+    '<span class="sublines-tip">Dica: Enter na sublinha cria a próxima linha embaixo.</span>' +
+    '</div>' +
+    '<div class="block-picker-bar" id="stanza-block-picker" hidden>' +
+    '<span class="block-picker-label">Inserir bloco:</span>' +
+    '<button type="button" class="pop-btn kind-repeat" data-block-marker="CORO">CORO</button>' +
+    '<button type="button" class="pop-btn kind-repeat" data-block-marker="CORO (2X)">CORO (2X)</button>' +
+    '<button type="button" class="pop-btn kind-repeat" data-block-marker="BIS">BIS</button>' +
+    '<button type="button" class="pop-btn kind-repeat" data-block-marker="FINAL:">FINAL:</button>' +
+    '<button type="button" class="pop-btn kind-repeat" data-block-marker="INSTRUMENTOS">INSTRUMENTOS</button>' +
+    '</div></div>' +
+    '<div class="stanza-modal-foot"><span class="spacer"></span><button type="button" class="secondary" id="stanza-edit-cancel">Cancelar</button><button type="button" id="stanza-edit-done">Concluir</button></div>' +
     "</div></div>" +
     '<script src="/admin/assets/songs.js" defer><\/script>';
   return layout("Louvores", "<style>" + homeStyles + "</style>" + body, { authenticated: true, version, section: "songs" });

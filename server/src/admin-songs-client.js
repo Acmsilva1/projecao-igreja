@@ -26,20 +26,6 @@
     return node;
   }
 
-  function centerIconSvg() {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("aria-hidden", "true");
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", "M2 3h12M4 6.5h8M2.5 10h11M4.5 13.5h7");
-    path.setAttribute("fill", "none");
-    path.setAttribute("stroke", "currentColor");
-    path.setAttribute("stroke-width", "1.6");
-    path.setAttribute("stroke-linecap", "round");
-    svg.append(path);
-    return svg;
-  }
-
   function cloneModel(model) {
     return {
       lyrics: model.lyrics,
@@ -51,32 +37,13 @@
     };
   }
 
-  function cursorLineNumber(textarea) {
-    if (!textarea) return 1;
-    const pos = typeof textarea.selectionStart === "number" ? textarea.selectionStart : textarea.value.length;
-    const before = textarea.value.slice(0, pos);
-    return before.split("\n").length;
-  }
-
-  function getLyricLineCount(lyrics) {
-    const text = String(lyrics || "");
-    if (!text) return 1;
-    return Math.max(1, text.split("\n").length);
-  }
-
-  function wordsInLine(lyrics, lineNum) {
-    const lines = String(lyrics || "").split("\n");
-    const line = lines[Math.max(0, (Number(lineNum) || 1) - 1)] || "";
-    return line.trim().split(/\s+/).map((w) => w.replace(/^[,.;:!?]+|[,.;:!?]+$/g, "")).filter(Boolean);
-  }
-
-  function defaultPositionForExtra(text, kind) {
-    const upper = String(text || "").trim().toLocaleUpperCase("pt-BR");
-    if (kind === "block") {
-      if (/^FINAL\s*:$/i.test(upper)) return "start";
-      return "before";
-    }
-    return "end";
+  function cloneSublines(rows) {
+    return (rows || []).map((row) => {
+      if (row.type === "block") return Object.assign({}, row);
+      return Object.assign({}, row, {
+        extras: (row.extras || []).map((ex) => Object.assign({}, ex)),
+      });
+    });
   }
 
   function pad(n) { return String(n).padStart(2, "0"); }
@@ -123,231 +90,70 @@
   const askConfirm = (options) =>
     window.adminConfirm ? window.adminConfirm(options) : Promise.resolve(false);
 
-  const mobileQuery = window.matchMedia ? window.matchMedia("(max-width: 640px)") : { matches: false };
-  const isMobile = () => Boolean(mobileQuery.matches);
   const editors = [];
   let stanzaScreen = null;
 
-  const POSITION_OPTIONS = [
-    ["end", "Fim da linha"],
-    ["start", "Início da linha"],
-    ["mid", "Meio da linha"],
-    ["before", "Linha antes"],
-    ["after", "Linha depois"],
-  ];
+  const EXTRA_KIND_LABELS = {
+    text: "2ª Voz",
+    repeat: "Repetição",
+    voice: "Voz",
+    block: "Bloco",
+  };
 
-  const KIND_OPTIONS = [
-    ["auto", "Automático / Laranja"],
-    ["text", "Texto livre (laranja)"],
-    ["repeat", "Repetição (2X, 5X…)"],
-    ["voice", "Voz ((H), (M)…)"],
-    ["block", "Bloco (CORO, BIS…)"],
-  ];
+  const QUICK_REPEATS = ["(2X)", "(3X)", "(4X)", "(5X)"];
+  const QUICK_VOICES = ["(H)", "(M)", "(S)", "(V)", "(SERVAS)", "(VARÕES)", "(TODOS)"];
 
-  // ---------- componente reutilizável de Extras e indicações (desktop e celular) ----------
-  function renderExtrasBox(container, model, opts) {
-    const onChange = opts.onChange;
-    const getCursorLine = opts.getCursorLine || (() => 1);
-    container.textContent = "";
-
-    const lineCount = getLyricLineCount(model.lyrics);
-    const makeLineOptions = (selectedLine) => {
-      const sel = el("select", { "aria-label": "Linha do extra" });
-      for (let i = 1; i <= lineCount; i += 1) {
-        const opt = el("option", { value: String(i), text: "Linha " + i });
-        if (i === selectedLine) opt.selected = true;
-        sel.append(opt);
-      }
-      return sel;
-    };
-
-    const twoColsCheck = el("input", { type: "checkbox" });
-    twoColsCheck.checked = Boolean(model.twoColumns);
-    twoColsCheck.addEventListener("change", () => {
-      model.twoColumns = twoColsCheck.checked;
-      model.dirty = true;
-      onChange();
+  // ---------- renderização fiel ao Electron (cards e prévia) ----------
+  function renderSongLine(line) {
+    const trimmed = line.trim();
+    const isChorus = isChorusLabel(trimmed);
+    const isRepeat = isRepeatMarker(trimmed);
+    const isInstrumental = isInstrumentalLine(trimmed);
+    const lineSpan = el("span", { class: isChorus || isRepeat || isInstrumental ? "projected-song-marker" : "" });
+    if (isInstrumental) lineSpan.append(el("span", { class: "projected-instrument-note", "aria-hidden": "true", text: "♪" }));
+    line.split(/(\[[HMTSV]\]|\([^()\r\n]+\))/gi).filter(Boolean).forEach((segment) => {
+      const isVoice = isVoiceMarkerSegment(segment);
+      const isInlineRepeat = !isVoice && isInlineRepeatSegment(segment);
+      const isParenthetical = !isVoice && !isInlineRepeat && /^\([^()\r\n]+\)$/.test(segment.trim());
+      const finalLabel = !isVoice && !isInlineRepeat && !isParenthetical ? /^(\s*)(FINAL\s*:?)(.*)$/i.exec(segment) : null;
+      if (isVoice) lineSpan.append(el("span", { class: "song-voice-marker", text: segment }));
+      else if (isInlineRepeat) lineSpan.append(el("span", { class: "song-repeat-marker", text: segment }));
+      else if (finalLabel) {
+        if (finalLabel[1]) lineSpan.append(document.createTextNode(finalLabel[1]));
+        lineSpan.append(el("span", { class: "projected-song-final-label", text: finalLabel[2] }));
+        if (finalLabel[3]) lineSpan.append(document.createTextNode(finalLabel[3]));
+      } else if (isParenthetical) lineSpan.append(el("span", { class: "song-parenthetical-highlight", text: segment }));
+      else lineSpan.append(document.createTextNode(segment));
     });
-
-    const head = el("div", { class: "stanza-extras-head" }, [
-      el("span", { class: "stanza-extras-title", text: "Extras e indicações" }),
-      el("label", { class: "two-cols-toggle" }, [twoColsCheck, document.createTextNode("Exibir em duas colunas")]),
-    ]);
-    container.append(head);
-
-    const list = el("div", { class: "extras-list" });
-    if (!model.extras.length) {
-      list.append(el("p", { class: "extras-empty", text: "Nenhum extra nesta estrofe. Use os botões acima ou adicione abaixo (texto livre entra em laranja)." }));
-    } else {
-      model.extras.forEach((ex, idx) => {
-        const row = el("div", { class: "extra-row extra-kind-" + (ex.kind || "text") });
-        const textInput = el("input", {
-          type: "text",
-          class: "extra-text-input",
-          value: ex.text,
-          "aria-label": "Texto do extra",
-        });
-        textInput.addEventListener("change", () => {
-          const classified = classifyExtra(textInput.value);
-          if (!classified.text) {
-            model.extras.splice(idx, 1);
-          } else {
-            ex.text = classified.text;
-            ex.kind = classified.kind;
-          }
-          model.dirty = true;
-          renderExtrasBox(container, model, opts);
-          onChange();
-        });
-
-        const clampedLine = Math.min(Math.max(1, Number(ex.line) || 1), lineCount);
-        ex.line = clampedLine;
-        const lineSel = makeLineOptions(clampedLine);
-        lineSel.addEventListener("change", () => {
-          ex.line = Number(lineSel.value) || 1;
-          model.dirty = true;
-          renderExtrasBox(container, model, opts);
-          onChange();
-        });
-
-        const posSel = el("select", { "aria-label": "Posição do extra" });
-        POSITION_OPTIONS.forEach(([val, label]) => {
-          const opt = el("option", { value: val, text: label });
-          if (val === ex.position) opt.selected = true;
-          posSel.append(opt);
-        });
-        posSel.addEventListener("change", () => {
-          ex.position = posSel.value;
-          if (ex.position === "mid" && !ex.afterWord) {
-            const words = wordsInLine(model.lyrics, ex.line);
-            ex.afterWord = words[0] || "";
-          }
-          ex.sameLine = false;
-          model.dirty = true;
-          renderExtrasBox(container, model, opts);
-          onChange();
-        });
-
-        row.append(textInput, lineSel, posSel);
-
-        if (ex.position === "mid") {
-          const words = wordsInLine(model.lyrics, ex.line);
-          if (words.length) {
-            const wordSel = el("select", { "aria-label": "Inserir após a palavra" });
-            words.forEach((w) => {
-              const opt = el("option", { value: w, text: "após “" + w + "”" });
-              if (w.toLocaleLowerCase("pt-BR") === String(ex.afterWord || "").toLocaleLowerCase("pt-BR")) opt.selected = true;
-              wordSel.append(opt);
-            });
-            wordSel.addEventListener("change", () => {
-              ex.afterWord = wordSel.value;
-              model.dirty = true;
-              onChange();
-            });
-            row.append(wordSel);
-          } else {
-            const wordInput = el("input", {
-              type: "text",
-              class: "extra-word-input",
-              value: ex.afterWord || "",
-              placeholder: "Após palavra…",
-              "aria-label": "Inserir após a palavra",
-            });
-            wordInput.addEventListener("change", () => {
-              ex.afterWord = wordInput.value.trim();
-              model.dirty = true;
-              onChange();
-            });
-            row.append(wordInput);
-          }
-        }
-
-        const rmBtn = el("button", {
-          type: "button",
-          class: "icon-btn extra-remove-btn",
-          title: "Remover extra",
-          "aria-label": "Remover extra",
-          text: "×",
-          onclick: () => {
-            model.extras.splice(idx, 1);
-            model.dirty = true;
-            renderExtrasBox(container, model, opts);
-            onChange();
-          },
-        });
-        row.append(rmBtn);
-        list.append(row);
-      });
-    }
-    container.append(list);
-
-    // Linha de adição rápida
-    const newTextInput = el("input", {
-      type: "text",
-      "data-extra-new-text": "",
-      placeholder: "Ex.: 2X, 5X, (H), CORO ou texto livre (laranja)",
-      "aria-label": "Novo extra ou indicação",
-    });
-    const newKindSel = el("select", { "aria-label": "Tipo do extra" });
-    KIND_OPTIONS.forEach(([val, label]) => newKindSel.append(el("option", { value: val, text: label })));
-
-    const defaultLine = Math.min(Math.max(1, getCursorLine()), lineCount);
-    const newLineSel = makeLineOptions(defaultLine);
-
-    const newPosSel = el("select", { "aria-label": "Posição do novo extra" });
-    POSITION_OPTIONS.forEach(([val, label]) => newPosSel.append(el("option", { value: val, text: label })));
-    newPosSel.value = "end";
-
-    newKindSel.addEventListener("change", () => {
-      if (newKindSel.value === "block") newPosSel.value = "before";
-      else newPosSel.value = "end";
-    });
-
-    const addExtra = () => {
-      const raw = newTextInput.value.trim();
-      if (!raw) { newTextInput.focus(); return; }
-      const forced = newKindSel.value === "auto" ? undefined : newKindSel.value;
-      const classified = classifyExtra(raw, forced);
-      if (!classified.text) { newTextInput.focus(); return; }
-      const lineNum = Math.min(Math.max(1, Number(newLineSel.value) || 1), lineCount);
-      const pos = newPosSel.value || defaultPositionForExtra(classified.text, classified.kind);
-      const words = pos === "mid" ? wordsInLine(model.lyrics, lineNum) : [];
-      model.extras.push({
-        id: createExtraId(),
-        text: classified.text,
-        kind: classified.kind,
-        line: lineNum,
-        position: pos,
-        afterWord: words[0] || "",
-        trailingPunct: "",
-        sameLine: false,
-      });
-      model.dirty = true;
-      renderExtrasBox(container, model, opts);
-      onChange();
-      const nextInput = $("[data-extra-new-text]", container);
-      if (nextInput) nextInput.focus();
-    };
-
-    newTextInput.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        addExtra();
-      }
-    });
-
-    const addBtn = el("button", {
-      type: "button",
-      class: "secondary",
-      text: "+ Adicionar",
-      onclick: addExtra,
-    });
-
-    const addRow = el("div", { class: "extra-add-row" }, [newTextInput, newKindSel, newLineSel, newPosSel, addBtn]);
-    container.append(addRow);
+    if (isInstrumental) lineSpan.append(el("span", { class: "projected-instrument-note", "aria-hidden": "true", text: "♪" }));
+    return lineSpan;
   }
 
-  // ---------- editor de estrofes (reutilizado em Adicionar e Editar) ----------
+  function renderSongText(text) {
+    const lines = normalizeSongText(text).replace(/(?:\r?\n)+$/, "").split("\n");
+    const isChorus = lines.some(isChorusLabel);
+    const columns = songColumnRows(lines);
+    if (columns) {
+      const wrapper = el("span", { class: "song-text-lines song-columns" + (isChorus ? " is-chorus" : "") });
+      columns.forEach((row) => {
+        if (row.right === null) {
+          wrapper.append(el("span", { class: "song-column-span" }, [renderSongLine(row.left)]));
+        } else {
+          wrapper.append(el("span", { class: "song-column-left" }, [renderSongLine(row.left)]));
+          wrapper.append(el("span", { class: "song-column-right" }, [renderSongLine(row.right)]));
+        }
+      });
+      return wrapper;
+    }
+    const wrapper = el("span", { class: "song-text-lines" + (isChorus ? " is-chorus" : "") });
+    lines.forEach((line, index) => {
+      if (index > 0) wrapper.append(el("br"));
+      wrapper.append(renderSongLine(line));
+    });
+    return wrapper;
+  }
+
+  // ---------- editor de estrofes (cards somente leitura em desktop e celular) ----------
   function createEditor(root, mode) {
     const editor = {
       root,
@@ -362,8 +168,6 @@
       pasteText: $("[data-paste-text]", root),
       centerAllBtn: $("[data-act=center-all]", root),
       undoCenterAllBtn: $("[data-act=undo-center-all]", root),
-      active: null,
-      savedSelection: null,
       centerAllUndo: null,
       dirty: false,
     };
@@ -375,63 +179,21 @@
       if (editor.undoCenterAllBtn) editor.undoCenterAllBtn.hidden = true;
     }
 
-    function autoGrow(textarea) {
-      if (isMobile()) return;
-      textarea.style.height = "auto";
-      textarea.style.height = Math.max(96, textarea.scrollHeight + 2) + "px";
-    }
-
     function syncReadonly(card) {
       const box = $(".stanza-readonly", card);
       if (!box) return;
       const model = card._model;
       const fullText = model ? serializeStanzaModel(model) : "";
       const empty = !fullText.trim();
-      box.textContent = empty ? "Estrofe vazia — toque em Editar" : fullText;
-      box.classList.toggle("is-empty", empty);
-      box.classList.toggle("is-centered", Boolean(model && model.centered));
-    }
-
-    function syncCardVisuals(card) {
-      const textarea = $(".stanza-text", card);
-      const model = card._model;
-      if (textarea.value !== model.lyrics) textarea.value = model.lyrics;
-      textarea.classList.toggle("is-centered", Boolean(model.centered));
-      const centerBtn = $("[data-act=center]", card);
-      if (centerBtn) centerBtn.classList.toggle("is-active", Boolean(model.centered));
-      const undoBtn = $("[data-act=undo-center]", card);
-      if (undoBtn) undoBtn.hidden = !card._centerUndo;
-      autoGrow(textarea);
-      syncReadonly(card);
-    }
-
-    function refreshCardExtras(card) {
-      const extrasBox = $(".stanza-extras", card);
-      const textarea = $(".stanza-text", card);
-      if (!extrasBox) return;
-      renderExtrasBox(extrasBox, card._model, {
-        getCursorLine: () => cursorLineNumber(textarea),
-        onChange: () => {
-          card._centerUndo = null;
-          clearCenterAllUndo();
-          markDirty();
-          syncCardVisuals(card);
-        },
-      });
-    }
-
-    function setActive(textarea) {
-      $$(".stanza.is-active", editor.list).forEach((c) => c.classList.remove("is-active"));
-      editor.active = textarea;
-      if (textarea) {
-        const card = textarea.closest(".stanza");
-        if (card) card.classList.add("is-active");
+      box.textContent = "";
+      if (empty) {
+        box.textContent = "Estrofe vazia — clique em Editar estrofe";
+      } else {
+        box.append(renderSongText(fullText));
       }
-    }
-
-    function focusIfDesktop(textarea) {
-      if (!textarea || isMobile()) return;
-      textarea.focus();
+      box.classList.toggle("is-empty", empty);
+      const twoColsBadge = $("[data-two-cols-badge]", card);
+      if (twoColsBadge) twoColsBadge.hidden = !(model && model.twoColumns);
     }
 
     function renumber() {
@@ -446,124 +208,59 @@
 
     function addStanza(text, insertAfterCard, initialModel) {
       const model = initialModel ? cloneModel(initialModel) : parseStanzaToModel(text || "");
-      const textarea = el("textarea", {
-        class: "stanza-text",
-        spellcheck: "false",
-        placeholder: "Digite apenas a letra da estrofe (extras e parênteses vão abaixo)",
-      });
-      textarea.value = model.lyrics;
 
       const readonly = el("div", {
         class: "stanza-readonly",
         role: "button",
         tabindex: "0",
-        "aria-label": "Abrir edição da estrofe",
+        "aria-label": "Editar estrofe",
       });
-      const extrasBox = el("div", { class: "stanza-extras" });
-
-      const centerBtn = el("button", {
-        type: "button",
-        class: "icon-btn center-btn",
-        "data-act": "center",
-        title: "Centralizar estrofe (remove espaços avulsos e desativa duas colunas)",
-      }, [centerIconSvg(), document.createTextNode("Centralizar")]);
-
-      const undoBtn = el("button", {
-        type: "button",
-        class: "icon-btn undo-btn",
-        "data-act": "undo-center",
-        title: "Desfazer centralização",
-        text: "Desfazer",
-      });
-      undoBtn.hidden = true;
 
       const card = el("div", { class: "stanza" }, [
         el("div", { class: "stanza-head" }, [
-          el("span", { class: "stanza-label" }),
+          el("div", { class: "stanza-title-wrap" }, [
+            el("span", { class: "stanza-label" }),
+            el("span", { class: "stanza-badge", "data-two-cols-badge": "", text: "2 colunas", hidden: "" }),
+          ]),
           el("div", { class: "stanza-tools" }, [
-            el("button", { type: "button", class: "icon-btn stanza-edit-btn", "data-act": "edit-stanza", text: "✎ Editar" }),
-            centerBtn,
-            undoBtn,
+            el("button", { type: "button", class: "icon-btn stanza-edit-btn", "data-act": "edit-stanza", text: "✎ Editar estrofe" }),
+            el("button", { type: "button", class: "icon-btn", "data-act": "dup", title: "Duplicar estrofe", text: "Duplicar" }),
             el("button", { type: "button", class: "icon-btn", "data-act": "up", title: "Mover para cima", text: "↑" }),
             el("button", { type: "button", class: "icon-btn", "data-act": "down", title: "Mover para baixo", text: "↓" }),
-            el("button", { type: "button", class: "icon-btn", "data-act": "dup", title: "Duplicar estrofe", text: "Duplicar" }),
-            el("button", { type: "button", class: "icon-btn", "data-act": "remove", title: "Remover estrofe", text: "Remover" }),
+            el("button", { type: "button", class: "icon-btn danger-btn", "data-act": "remove", title: "Remover estrofe", text: "Remover" }),
           ]),
         ]),
         readonly,
-        textarea,
-        extrasBox,
       ]);
+
       card._model = model;
-      card._centerUndo = null;
-      card._refreshExtras = () => refreshCardExtras(card);
-      card._syncVisuals = () => syncCardVisuals(card);
+      card._syncVisuals = () => syncReadonly(card);
 
       if (insertAfterCard && insertAfterCard.parentNode === editor.list) insertAfterCard.after(card);
       else editor.list.append(card);
 
-      const openOnMobile = () => {
-        if (stanzaScreen) stanzaScreen.open(editor, textarea, { isNew: false });
+      const openModal = () => {
+        if (stanzaScreen) stanzaScreen.open(editor, card, { isNew: false });
       };
-      readonly.addEventListener("click", openOnMobile);
+      readonly.addEventListener("click", openModal);
       readonly.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openOnMobile(); }
-      });
-
-      const saveCaret = () => {
-        editor.savedSelection = { start: textarea.selectionStart, end: textarea.selectionEnd };
-      };
-      textarea.addEventListener("focus", () => { setActive(textarea); saveCaret(); });
-      textarea.addEventListener("click", saveCaret);
-      textarea.addEventListener("keyup", saveCaret);
-      textarea.addEventListener("select", saveCaret);
-      textarea.addEventListener("input", () => {
-        const prevLyrics = card._model.lyrics;
-        const nextLyrics = textarea.value;
-        const oldCount = getLyricLineCount(prevLyrics);
-        const newCount = getLyricLineCount(nextLyrics);
-        card._model.extras = remapExtrasForLyricsEdit(card._model.extras, prevLyrics, nextLyrics);
-        card._model.lyrics = nextLyrics;
-        card._model.dirty = true;
-        card._centerUndo = null;
-        clearCenterAllUndo();
-        saveCaret();
-        autoGrow(textarea);
-        syncReadonly(card);
-        if (oldCount !== newCount) refreshCardExtras(card);
-        markDirty();
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openModal(); }
       });
 
       card.addEventListener("click", async (event) => {
         const btn = event.target.closest("button[data-act]");
         if (!btn) return;
         const act = btn.dataset.act;
-        if (act === "edit-stanza") { openOnMobile(); return; }
-        if (act === "center") {
-          card._centerUndo = cloneModel(card._model);
-          card._model = centerStanzaModel(card._model);
-          markDirty();
-          refreshCardExtras(card);
-          syncCardVisuals(card);
-          return;
-        }
-        if (act === "undo-center") {
-          if (!card._centerUndo) return;
-          card._model = card._centerUndo;
-          card._centerUndo = null;
-          refreshCardExtras(card);
-          syncCardVisuals(card);
-          return;
-        }
+        if (act === "edit-stanza") { openModal(); return; }
         if (act === "up" && card.previousElementSibling) card.previousElementSibling.before(card);
         else if (act === "down" && card.nextElementSibling) card.nextElementSibling.after(card);
         else if (act === "dup") {
           const serialized = serializeStanzaModel(card._model);
           const copy = addStanza(serialized, card);
-          copy.closest(".stanza")._model.dirty = true;
+          copy._model.dirty = true;
+          clearCenterAllUndo();
           markDirty();
           renumber();
-          focusIfDesktop(copy);
           return;
         } else if (act === "remove") {
           if ($$(".stanza", editor.list).length <= 1) return;
@@ -573,33 +270,27 @@
             if (!ok) return;
             if (!card.isConnected) return;
           }
-          const neighbour = card.nextElementSibling || card.previousElementSibling;
-          if (editor.active === textarea) { editor.active = null; editor.savedSelection = null; }
           card.remove();
+          clearCenterAllUndo();
           markDirty();
           renumber();
-          if (neighbour) focusIfDesktop($(".stanza-text", neighbour));
           return;
         }
+        clearCenterAllUndo();
         markDirty();
         renumber();
-        focusIfDesktop(textarea);
       });
 
-      refreshCardExtras(card);
-      syncCardVisuals(card);
-      return textarea;
+      syncReadonly(card);
+      return card;
     }
 
     editor.setStanzas = function (stanzas) {
       editor.list.textContent = "";
-      editor.active = null;
-      editor.savedSelection = null;
       clearCenterAllUndo();
       const items = stanzas && stanzas.length ? stanzas : [""];
       items.forEach((text) => addStanza(text));
       renumber();
-      $$(".stanza", editor.list).forEach(syncCardVisuals);
     };
 
     editor.getStanzas = function () {
@@ -609,17 +300,18 @@
     };
 
     editor.addEmptyStanza = function () {
-      const textarea = addStanza("");
+      const card = addStanza("");
       renumber();
+      clearCenterAllUndo();
       markDirty();
-      if (isMobile() && stanzaScreen) {
-        stanzaScreen.open(editor, textarea, { isNew: true });
-        return;
+      card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      if (stanzaScreen) {
+        stanzaScreen.open(editor, card, { isNew: true });
       }
-      textarea.focus();
-      textarea.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
 
+    editor.renumber = renumber;
+    editor.clearCenterAllUndo = clearCenterAllUndo;
     editor.syncReadonlyAll = function () { $$(".stanza", editor.list).forEach(syncReadonly); };
     editor.syncReadonlyCard = syncReadonly;
 
@@ -660,9 +352,7 @@
         const cards = $$(".stanza", editor.list);
         editor.centerAllUndo = cards.map((card) => cloneModel(card._model));
         cards.forEach((card) => {
-          card._centerUndo = null;
           card._model = centerStanzaModel(card._model);
-          card._refreshExtras();
           card._syncVisuals();
         });
         if (editor.undoCenterAllBtn) editor.undoCenterAllBtn.hidden = false;
@@ -676,7 +366,6 @@
         cards.forEach((card, idx) => {
           if (editor.centerAllUndo[idx]) {
             card._model = editor.centerAllUndo[idx];
-            card._refreshExtras();
             card._syncVisuals();
           }
         });
@@ -729,21 +418,6 @@
       editor.pasteText.value = "";
     });
 
-    // Chips de itens especiais: adicionam diretamente no bloco Extras e indicações da estrofe ativa.
-    $$("[data-chips] .chip", root).forEach((chip) => {
-      const snapshot = () => {
-        const focused = document.activeElement;
-        if (focused && focused.classList && focused.classList.contains("stanza-text") && editor.list.contains(focused)) {
-          editor.active = focused;
-          editor.savedSelection = { start: focused.selectionStart, end: focused.selectionEnd };
-        }
-      };
-      chip.addEventListener("pointerdown", snapshot);
-      chip.addEventListener("touchstart", snapshot, { passive: true });
-      chip.addEventListener("mousedown", (event) => { snapshot(); event.preventDefault(); });
-      chip.addEventListener("click", () => addChipToActiveStanza(editor, chip.dataset.marker, chip.dataset.kind));
-    });
-
     const scope = root.closest(".overlay") || root;
     $$("[data-act=preview]", scope).forEach((b) => b.addEventListener("click", () => {
       if (mode === "edit" && $("#edit-editor-panel").hidden) return;
@@ -757,276 +431,578 @@
     return editor;
   }
 
-  function addChipToActiveStanza(editor, marker, kind) {
-    let textarea = editor.active;
-    const areas = $$(".stanza-text", editor.list);
-    if (!textarea || !areas.includes(textarea)) {
-      textarea = areas[0];
-    }
-    if (!textarea) return;
-    const card = textarea.closest(".stanza");
-    if (!card || !card._model) return;
-
-    const lineCount = getLyricLineCount(card._model.lyrics);
-    let lineNum = cursorLineNumber(textarea);
-    if (document.activeElement !== textarea && editor.savedSelection) {
-      lineNum = textarea.value.slice(0, editor.savedSelection.start).split("\n").length;
-    }
-    lineNum = Math.min(Math.max(1, lineNum), lineCount);
-
-    const classified = classifyExtra(marker, kind);
-    const position = defaultPositionForExtra(classified.text, classified.kind);
-    card._model.extras.push({
-      id: createExtraId(),
-      text: classified.text,
-      kind: classified.kind,
-      line: lineNum,
-      position,
-      afterWord: "",
-      trailingPunct: "",
-      sameLine: false,
-    });
-    card._model.dirty = true;
-    editor.dirty = true;
-    card._refreshExtras();
-    card._syncVisuals();
-  }
-
-  // ---------- tela dedicada de uma estrofe (celular <= 640px) ----------
-  (function setupStanzaScreen() {
+  // ---------- modal centralizado de edição de estrofe por sublinhas ----------
+  stanzaScreen = (function () {
     const overlay = $("#overlay-stanza");
-    if (!overlay) return;
-    const titleEl = $("#stanza-edit-title");
-    const text = $("#stanza-edit-text");
-    const extrasMount = $("#stanza-edit-extras");
+    if (!overlay) return null;
+    const title = $("#stanza-edit-title");
+    const sublinesBox = $("#stanza-sublines");
     const centerBtn = $("#stanza-edit-center");
     const undoBtn = $("#stanza-edit-undo");
-    let session = null;
-    let saved = null;
+    const twoColsCheck = $("#stanza-edit-two-cols");
+    const addSublineBtn = $("#stanza-add-subline");
+    const addBlockToggle = $("#stanza-add-block-toggle");
+    const blockPicker = $("#stanza-block-picker");
+    const btnCancel = $("#stanza-edit-cancel");
+    const btnDone = $("#stanza-edit-done");
+    const btnClose = $("#stanza-edit-close");
 
-    function remember() { saved = { start: text.selectionStart, end: text.selectionEnd }; }
-    ["focus", "click", "keyup", "keydown", "select", "mouseup", "input", "touchend", "pointerup"].forEach((evt) => text.addEventListener(evt, remember));
-    text.addEventListener("blur", () => {
-      const reset = text.selectionStart === 0 && text.selectionEnd === 0;
-      const hadCaret = saved && (saved.start !== 0 || saved.end !== 0);
-      if (reset && hadCaret) return;
-      remember();
-    });
+    let state = null;
 
-    function syncMobileVisuals() {
-      if (!session) return;
-      if (text.value !== session.draft.lyrics) text.value = session.draft.lyrics;
-      text.classList.toggle("is-centered", Boolean(session.draft.centered));
-      if (centerBtn) centerBtn.classList.toggle("is-active", Boolean(session.draft.centered));
-      if (undoBtn) undoBtn.hidden = !session.centerUndo;
+    function syncHeaderControls() {
+      if (!state) return;
+      if (centerBtn) centerBtn.classList.toggle("is-active", Boolean(state.centered));
+      if (undoBtn) undoBtn.hidden = !state.undoSnapshot;
+      if (twoColsCheck) twoColsCheck.checked = Boolean(state.twoColumns);
     }
 
-    function renderMobileExtras() {
-      if (!session || !extrasMount) return;
-      renderExtrasBox(extrasMount, session.draft, {
-        getCursorLine: () => {
-          const pos = saved ? saved.start : text.value.length;
-          return text.value.slice(0, pos).split("\n").length;
-        },
-        onChange: () => {
-          session.centerUndo = null;
-          syncMobileVisuals();
-        },
+    function focusInput(selector, cursorPos) {
+      requestAnimationFrame(() => {
+        const node = $(selector, sublinesBox);
+        if (!node) return;
+        node.focus();
+        if (typeof node.setSelectionRange === "function") {
+          const pos = cursorPos === "end" ? node.value.length : (typeof cursorPos === "number" ? cursorPos : node.value.length);
+          node.setSelectionRange(pos, pos);
+        }
       });
     }
 
-    text.addEventListener("input", () => {
-      if (!session) return;
-      const prevLyrics = session.draft.lyrics;
-      const nextLyrics = text.value;
-      const oldCount = getLyricLineCount(prevLyrics);
-      const newCount = getLyricLineCount(nextLyrics);
-      session.draft.extras = remapExtrasForLyricsEdit(session.draft.extras, prevLyrics, nextLyrics);
-      session.draft.lyrics = nextLyrics;
-      session.draft.dirty = true;
-      session.centerUndo = null;
-      if (oldCount !== newCount) renderMobileExtras();
-      syncMobileVisuals();
-    });
+    function addExtraToRow(row, presetText, kind, shouldFocus) {
+      const pos = state.popoverPos || "end";
+      const afterWord = pos === "mid" ? String(state.popoverAfterWord || "").trim() : "";
+      const extra = {
+        id: createExtraId(),
+        text: presetText || "",
+        kind: kind || "text",
+        position: pos,
+        afterWord,
+        trailingPunct: "",
+      };
+      row.extras.push(extra);
+      state.dirty = true;
+      state.undoSnapshot = null;
+      state.openPopoverRowId = null;
+      state.popoverPos = "end";
+      state.popoverAfterWord = "";
+      renderSublines();
+      if (shouldFocus) focusInput('input[data-extra-id="' + extra.id + '"]', "end");
+    }
+
+    function badgeLabelFor(ex) {
+      const base = EXTRA_KIND_LABELS[ex.kind] || "2ª Voz";
+      if (ex.position === "start") return base + " · Início";
+      if (ex.position === "mid") return base + " · Meio";
+      return base;
+    }
+
+    function renderPopover(row, lineNumber) {
+      const pop = el("div", { class: "subline-popover" });
+      const head = el("div", { class: "subline-popover-head" }, [
+        el("span", { text: "Adicionar à frente da linha " + lineNumber + ":" }),
+        el("button", {
+          type: "button",
+          class: "subline-popover-close",
+          "aria-label": "Fechar opções",
+          text: "×",
+          onclick: () => {
+            state.openPopoverRowId = null;
+            renderSublines();
+          },
+        }),
+      ]);
+
+      const row1 = el("div", { class: "subline-popover-row" }, [
+        el("button", {
+          type: "button",
+          class: "pop-btn kind-text",
+          text: "✎ 2ª Voz / Texto livre",
+          onclick: () => addExtraToRow(row, "", "text", true),
+        }),
+      ]);
+      QUICK_REPEATS.forEach((rep) => {
+        row1.append(el("button", {
+          type: "button",
+          class: "pop-btn kind-repeat",
+          "data-marker": rep,
+          text: rep,
+          onclick: () => addExtraToRow(row, rep, "repeat", false),
+        }));
+      });
+      row1.append(el("button", {
+        type: "button",
+        class: "pop-btn kind-repeat",
+        text: "Outro Nx",
+        onclick: () => addExtraToRow(row, "", "repeat", true),
+      }));
+
+      const row2 = el("div", { class: "subline-popover-row" });
+      QUICK_VOICES.forEach((voice) => {
+        row2.append(el("button", {
+          type: "button",
+          class: "pop-btn kind-voice",
+          "data-marker": voice,
+          text: voice,
+          onclick: () => addExtraToRow(row, voice, "voice", false),
+        }));
+      });
+
+      const posBar = el("div", { class: "pop-pos-bar" }, [el("span", { text: "Posição:" })]);
+      [["end", "Fim"], ["start", "Início"], ["mid", "Meio"]].forEach(([val, label]) => {
+        posBar.append(el("button", {
+          type: "button",
+          class: "pop-pos-btn" + (state.popoverPos === val ? " is-active" : ""),
+          text: label,
+          onclick: () => {
+            state.popoverPos = val;
+            renderSublines();
+          },
+        }));
+      });
+      if (state.popoverPos === "mid") {
+        const wordInput = el("input", {
+          type: "text",
+          class: "pop-word-input",
+          placeholder: "Após a palavra...",
+          spellcheck: "false",
+        });
+        wordInput.value = state.popoverAfterWord || "";
+        wordInput.addEventListener("input", () => { state.popoverAfterWord = wordInput.value; });
+        posBar.append(wordInput);
+      }
+
+      pop.append(head, row1, row2, posBar);
+      return pop;
+    }
+
+    function renderSublines() {
+      if (!state) return;
+      syncHeaderControls();
+      sublinesBox.textContent = "";
+
+      if (!state.rows.length) {
+        state.rows.push({ id: createSublineId(), type: "lyric", text: "", extras: [] });
+      }
+
+      let lyricNum = 0;
+
+      state.rows.forEach((row, rowIndex) => {
+        if (row.type === "block") {
+          const blockKind = row.kind || "block";
+          const tagLabel = blockKind === "voice" ? "VOZ" : (blockKind === "text" ? "EXTRA" : "BLOCO");
+          const blockInput = el("input", {
+            type: "text",
+            class: "subline-block-input",
+            "data-block-id": row.id,
+            spellcheck: "false",
+            placeholder: "Ex.: CORO, BIS, FINAL:, INSTRUMENTOS",
+          });
+          blockInput.value = row.text || "";
+          blockInput.addEventListener("input", () => {
+            row.text = blockInput.value;
+            state.dirty = true;
+            state.undoSnapshot = null;
+            syncHeaderControls();
+          });
+          blockInput.addEventListener("blur", () => {
+            const raw = blockInput.value.trim();
+            if (!raw) return;
+            const classified = classifyExtra(raw, row.kind);
+            if (classified.text && classified.text !== row.text) {
+              row.text = classified.text;
+              row.kind = classified.kind;
+              renderSublines();
+            }
+          });
+          const delBtn = el("button", {
+            type: "button",
+            class: "subline-extra-del",
+            title: "Remover linha de bloco",
+            "aria-label": "Remover linha de bloco",
+            text: "×",
+            onclick: () => {
+              state.rows.splice(rowIndex, 1);
+              state.dirty = true;
+              state.undoSnapshot = null;
+              renderSublines();
+            },
+          });
+          sublinesBox.append(el("div", { class: "subline-block-row block-kind-" + blockKind }, [
+            el("span", { class: "subline-block-tag", text: tagLabel }),
+            blockInput,
+            delBtn,
+          ]));
+          return;
+        }
+
+        lyricNum += 1;
+        const currentLyricNum = lyricNum;
+        const input = el("input", {
+          type: "text",
+          class: "subline-input" + (state.centered ? " is-centered" : ""),
+          "data-row-id": row.id,
+          spellcheck: "false",
+          placeholder: "Digite a sublinha da letra",
+        });
+        input.value = row.text || "";
+
+        input.addEventListener("input", () => {
+          row.text = input.value;
+          state.dirty = true;
+          state.undoSnapshot = null;
+          syncHeaderControls();
+        });
+
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            const start = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+            const end = typeof input.selectionEnd === "number" ? input.selectionEnd : start;
+            const before = input.value.slice(0, start);
+            const after = input.value.slice(end);
+            row.text = before;
+            const nextRow = { id: createSublineId(), type: "lyric", text: after, extras: [] };
+            state.rows.splice(rowIndex + 1, 0, nextRow);
+            state.dirty = true;
+            state.undoSnapshot = null;
+            renderSublines();
+            focusInput('input[data-row-id="' + nextRow.id + '"]', 0);
+          } else if (event.key === "Backspace" && input.value === "" && (!row.extras || row.extras.length === 0)) {
+            const lyricRows = state.rows.filter((r) => r.type === "lyric");
+            if (lyricRows.length <= 1) return;
+            event.preventDefault();
+            let prevLyric = null;
+            for (let j = rowIndex - 1; j >= 0; j -= 1) {
+              if (state.rows[j].type === "lyric") { prevLyric = state.rows[j]; break; }
+            }
+            let nextLyric = null;
+            for (let j = rowIndex + 1; j < state.rows.length; j += 1) {
+              if (state.rows[j].type === "lyric") { nextLyric = state.rows[j]; break; }
+            }
+            state.rows.splice(rowIndex, 1);
+            state.dirty = true;
+            state.undoSnapshot = null;
+            renderSublines();
+            const target = prevLyric || nextLyric;
+            if (target) focusInput('input[data-row-id="' + target.id + '"]', "end");
+          } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            const allInputs = $$("input.subline-input", sublinesBox);
+            const idx = allInputs.indexOf(input);
+            const target = event.key === "ArrowUp" ? allInputs[idx - 1] : allInputs[idx + 1];
+            if (target) {
+              event.preventDefault();
+              target.focus();
+            }
+          }
+        });
+
+        input.addEventListener("paste", (event) => {
+          const text = event.clipboardData ? event.clipboardData.getData("text") : "";
+          if (!text || !/[\r\n]/.test(text)) return;
+          event.preventDefault();
+          const lines = text.replace(/\r\n?/g, "\n").split("\n");
+          const start = typeof input.selectionStart === "number" ? input.selectionStart : input.value.length;
+          const end = typeof input.selectionEnd === "number" ? input.selectionEnd : start;
+          const before = input.value.slice(0, start);
+          const after = input.value.slice(end);
+          row.text = before + lines[0];
+          const inserted = [];
+          for (let k = 1; k < lines.length; k += 1) {
+            const isLast = k === lines.length - 1;
+            inserted.push({
+              id: createSublineId(),
+              type: "lyric",
+              text: isLast ? lines[k] + after : lines[k],
+              extras: [],
+            });
+          }
+          state.rows.splice(rowIndex + 1, 0, ...inserted);
+          state.dirty = true;
+          state.undoSnapshot = null;
+          renderSublines();
+          const last = inserted[inserted.length - 1];
+          if (last) focusInput('input[data-row-id="' + last.id + '"]', "end");
+        });
+
+        const isPopOpen = state.openPopoverRowId === row.id;
+        const plusBtn = el("button", {
+          type: "button",
+          class: "subline-plus-btn" + (isPopOpen ? " is-open" : ""),
+          title: "Adicionar extra / 2ª voz à frente da linha " + currentLyricNum,
+          "aria-label": "Adicionar extra na linha " + currentLyricNum,
+          text: "+",
+          onclick: () => {
+            state.openPopoverRowId = isPopOpen ? null : row.id;
+            state.popoverPos = "end";
+            state.popoverAfterWord = "";
+            renderSublines();
+          },
+        });
+
+        const extrasCell = el("div", { class: "subline-extras-cell" });
+
+        (row.extras || []).forEach((ex, exIdx) => {
+          const exInput = el("input", {
+            type: "text",
+            class: "subline-extra-input",
+            "data-extra-id": ex.id,
+            spellcheck: "false",
+            placeholder: ex.kind === "repeat" ? "Ex.: 6X ou 2X NO FINAL" : "Digite a 2ª voz / texto livre...",
+          });
+          exInput.value = ex.text || "";
+          exInput.addEventListener("input", () => {
+            ex.text = exInput.value;
+            state.dirty = true;
+            state.undoSnapshot = null;
+            syncHeaderControls();
+          });
+          exInput.addEventListener("blur", () => {
+            const raw = exInput.value.trim();
+            if (!raw) return;
+            const classified = classifyExtra(raw, ex.kind);
+            if (classified.text && (classified.text !== ex.text || classified.kind !== ex.kind)) {
+              ex.text = classified.text;
+              ex.kind = classified.kind;
+              renderSublines();
+            }
+          });
+          exInput.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              exInput.blur();
+            }
+          });
+
+          const badge = el("button", {
+            type: "button",
+            class: "subline-extra-badge",
+            title: "Clique para ajustar a posição (Fim / Início / Meio)",
+            text: badgeLabelFor(ex),
+            onclick: () => {
+              state.editingPosExtraId = state.editingPosExtraId === ex.id ? null : ex.id;
+              renderSublines();
+            },
+          });
+
+          const delBtn = el("button", {
+            type: "button",
+            class: "subline-extra-del",
+            title: "Remover extra",
+            "aria-label": "Remover extra",
+            text: "×",
+            onclick: () => {
+              row.extras.splice(exIdx, 1);
+              if (state.editingPosExtraId === ex.id) state.editingPosExtraId = null;
+              state.dirty = true;
+              state.undoSnapshot = null;
+              renderSublines();
+            },
+          });
+
+          extrasCell.append(el("div", { class: "subline-extra-item extra-kind-" + (ex.kind || "text") }, [
+            exInput,
+            badge,
+            delBtn,
+          ]));
+
+          if (state.editingPosExtraId === ex.id) {
+            const posSelect = el("select", { "aria-label": "Posição na linha" }, [
+              el("option", { value: "end", text: "Fim da linha" }),
+              el("option", { value: "start", text: "Início da linha" }),
+              el("option", { value: "mid", text: "Meio da linha" }),
+            ]);
+            posSelect.value = ex.position || "end";
+            posSelect.addEventListener("change", () => {
+              ex.position = posSelect.value;
+              if (ex.position !== "mid") ex.afterWord = "";
+              state.dirty = true;
+              renderSublines();
+            });
+            const posRow = el("div", { class: "subline-extra-pos-row" }, [
+              el("span", { text: "Posição:" }),
+              posSelect,
+            ]);
+            if (ex.position === "mid") {
+              const wInp = el("input", { type: "text", placeholder: "Após a palavra...", spellcheck: "false" });
+              wInp.value = ex.afterWord || "";
+              wInp.addEventListener("input", () => {
+                ex.afterWord = wInp.value;
+                state.dirty = true;
+              });
+              posRow.append(wInp);
+            }
+            extrasCell.append(posRow);
+          }
+        });
+
+        if (isPopOpen) {
+          extrasCell.append(renderPopover(row, currentLyricNum));
+        }
+
+        sublinesBox.append(el("div", { class: "subline-row" }, [
+          el("span", { class: "subline-num", text: String(currentLyricNum) }),
+          input,
+          plusBtn,
+          extrasCell,
+        ]));
+      });
+    }
 
     if (centerBtn) {
       centerBtn.addEventListener("click", () => {
-        if (!session) return;
-        session.centerUndo = cloneModel(session.draft);
-        session.draft = centerStanzaModel(session.draft);
-        renderMobileExtras();
-        syncMobileVisuals();
+        if (!state) return;
+        state.undoSnapshot = {
+          rows: cloneSublines(state.rows),
+          twoColumns: state.twoColumns,
+          centered: state.centered,
+        };
+        state.rows.forEach((row) => {
+          if (row.type === "lyric") row.text = cleanStanzaLine(row.text || "", false);
+        });
+        state.twoColumns = false;
+        state.centered = true;
+        state.dirty = true;
+        renderSublines();
       });
     }
+
     if (undoBtn) {
       undoBtn.addEventListener("click", () => {
-        if (!session || !session.centerUndo) return;
-        session.draft = session.centerUndo;
-        session.centerUndo = null;
-        renderMobileExtras();
-        syncMobileVisuals();
+        if (!state || !state.undoSnapshot) return;
+        state.rows = cloneSublines(state.undoSnapshot.rows);
+        state.twoColumns = state.undoSnapshot.twoColumns;
+        state.centered = state.undoSnapshot.centered;
+        state.undoSnapshot = null;
+        renderSublines();
       });
     }
 
-    function addMobileChip(marker, kind) {
-      if (!session) return;
-      const lineCount = getLyricLineCount(session.draft.lyrics);
-      const pos = document.activeElement === text ? text.selectionStart : (saved ? saved.start : text.value.length);
-      const lineNum = Math.min(Math.max(1, text.value.slice(0, pos).split("\n").length), lineCount);
-      const classified = classifyExtra(marker, kind);
-      session.draft.extras.push({
-        id: createExtraId(),
-        text: classified.text,
-        kind: classified.kind,
-        line: lineNum,
-        position: defaultPositionForExtra(classified.text, classified.kind),
-        afterWord: "",
-        trailingPunct: "",
-        sameLine: false,
+    if (twoColsCheck) {
+      twoColsCheck.addEventListener("change", () => {
+        if (!state) return;
+        state.twoColumns = twoColsCheck.checked;
+        if (state.twoColumns) state.centered = false;
+        state.dirty = true;
+        state.undoSnapshot = null;
+        renderSublines();
       });
-      session.draft.dirty = true;
-      renderMobileExtras();
     }
 
-    $$("[data-chips] .chip", overlay).forEach((chip) => {
-      const snapshot = () => { if (document.activeElement === text) remember(); };
-      chip.addEventListener("pointerdown", snapshot);
-      chip.addEventListener("touchstart", snapshot, { passive: true });
-      chip.addEventListener("mousedown", (event) => { snapshot(); event.preventDefault(); });
-      chip.addEventListener("click", () => addMobileChip(chip.dataset.marker, chip.dataset.kind));
-    });
+    if (addSublineBtn) {
+      addSublineBtn.addEventListener("click", () => {
+        if (!state) return;
+        const nextRow = { id: createSublineId(), type: "lyric", text: "", extras: [] };
+        state.rows.push(nextRow);
+        state.dirty = true;
+        state.undoSnapshot = null;
+        renderSublines();
+        focusInput('input[data-row-id="' + nextRow.id + '"]', 0);
+      });
+    }
 
-    function open(editor, textarea, options) {
-      const card = textarea.closest(".stanza");
-      const index = $$(".stanza", editor.list).indexOf(card);
-      const scroller = editor.root.closest(".modal-body") || editor.root;
-      const draft = cloneModel(card._model);
-      session = {
+    if (addBlockToggle && blockPicker) {
+      addBlockToggle.addEventListener("click", () => {
+        blockPicker.hidden = !blockPicker.hidden;
+      });
+      $$("[data-block-marker]", blockPicker).forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (!state) return;
+          const marker = btn.dataset.blockMarker;
+          const classified = classifyExtra(marker, "block");
+          const blockRow = {
+            id: createSublineId(),
+            type: "block",
+            text: classified.text,
+            kind: classified.kind,
+            blankBefore: false,
+          };
+          if (/^CORO/i.test(classified.text) && (!state.rows.length || state.rows[0].type !== "block")) {
+            state.rows.unshift(blockRow);
+          } else {
+            state.rows.push(blockRow);
+          }
+          state.dirty = true;
+          state.undoSnapshot = null;
+          blockPicker.hidden = true;
+          renderSublines();
+        });
+      });
+    }
+
+    function open(editor, card, options) {
+      const label = ($(".stanza-label", card) || {}).textContent || "Estrofe";
+      title.textContent = "Editando " + label;
+      const model = card._model || parseStanzaToModel("");
+      state = {
         editor,
-        textarea,
         card,
-        scroller,
-        scrollTop: scroller.scrollTop,
-        originalSerialized: serializeStanzaModel(card._model),
-        draft,
-        centerUndo: null,
         isNew: Boolean(options && options.isNew),
+        rows: modelToSublines(model),
+        twoColumns: Boolean(model.twoColumns),
+        centered: Boolean(model.centered),
+        rawOriginal: model.rawOriginal,
+        dirty: false,
+        undoSnapshot: null,
+        openPopoverRowId: null,
+        popoverPos: "end",
+        popoverAfterWord: "",
+        editingPosExtraId: null,
       };
-      titleEl.textContent = "Editando Estrofe " + (index + 1);
-      text.value = draft.lyrics;
-      saved = { start: text.value.length, end: text.value.length };
-      renderMobileExtras();
-      syncMobileVisuals();
+      if (blockPicker) blockPicker.hidden = true;
+      renderSublines();
       openOverlay(overlay);
-      text.focus();
-      text.setSelectionRange(saved.start, saved.end);
-      text.scrollTop = 0;
+      const firstLyric = state.rows.find((r) => r.type === "lyric");
+      if (firstLyric) focusInput('input[data-row-id="' + firstLyric.id + '"]', "end");
     }
 
     function close(commit) {
-      if (!session) return;
-      const current = session;
-      session = null;
-      const { editor, card, scroller, scrollTop, isNew, draft } = current;
-      if (commit) {
-        if (draft.dirty) {
-          card._model = draft;
-          editor.dirty = true;
-        }
-        card._refreshExtras();
-        card._syncVisuals();
-      } else if (isNew && !current.originalSerialized.trim() && !serializeStanzaModel(card._model).trim() && $$(".stanza", editor.list).length > 1) {
-        card.remove();
+      if (!state) return;
+      const { editor, card, isNew } = state;
+      if (commit && state.dirty) {
+        card._model = sublinesToModel(state.rows, {
+          twoColumns: state.twoColumns,
+          centered: state.centered,
+          rawOriginal: state.rawOriginal,
+          dirty: true,
+        });
         editor.dirty = true;
+        if (editor.clearCenterAllUndo) editor.clearCenterAllUndo();
+        editor.syncReadonlyCard(card);
+      } else if (!commit && isNew && !serializeStanzaModel(card._model).trim() && $$(".stanza", editor.list).length > 1) {
+        card.remove();
+        if (editor.renumber) editor.renumber();
       }
-      if (card.isConnected) editor.syncReadonlyCard(card);
-      renumberSafe(editor);
+      state = null;
+      if (blockPicker) blockPicker.hidden = true;
       closeOverlay(overlay);
-      text.blur();
-      scroller.scrollTop = scrollTop;
-      requestAnimationFrame(() => { scroller.scrollTop = scrollTop; });
+      if (card.isConnected) {
+        const editBtn = $("[data-act=edit-stanza]", card);
+        if (editBtn) editBtn.focus();
+      }
     }
 
-    function renumberSafe(editor) {
-      const cards = $$(".stanza", editor.list);
-      cards.forEach((card, index) => {
-        $(".stanza-label", card).textContent = "Estrofe " + (index + 1);
-        $("[data-act=up]", card).disabled = index === 0;
-        $("[data-act=down]", card).disabled = index === cards.length - 1;
-        $("[data-act=remove]", card).disabled = cards.length === 1;
-      });
-    }
+    btnDone.addEventListener("click", () => close(true));
+    btnCancel.addEventListener("click", () => close(false));
+    btnClose.addEventListener("click", () => close(false));
+    overlay.addEventListener("mousedown", (event) => {
+      if (event.target === overlay) close(false);
+    });
 
-    $("#stanza-edit-done").addEventListener("click", () => close(true));
-    $("#stanza-edit-cancel").addEventListener("click", () => close(false));
-    $("#stanza-edit-close").addEventListener("click", () => close(false));
-
-    stanzaScreen = {
+    return {
       open,
-      isOpen: () => !overlay.hidden,
-      cancel: () => close(false),
-      commit: () => close(true),
+      cancel: () => {
+        if (state && state.openPopoverRowId) {
+          state.openPopoverRowId = null;
+          renderSublines();
+          return;
+        }
+        close(false);
+      },
+      isOpen: () => Boolean(state) && !overlay.hidden,
     };
-
-    const onChange = () => {
-      if (!isMobile() && !overlay.hidden) close(true);
-      editors.forEach((editor) => editor.syncReadonlyAll && editor.syncReadonlyAll());
-    };
-    if (mobileQuery.addEventListener) mobileQuery.addEventListener("change", onChange);
-    else if (mobileQuery.addListener) mobileQuery.addListener(onChange);
   })();
 
-  // ---------- prévia fiel ao SongTextContent do Electron ----------
-  function renderSongLine(line) {
-    const normalized = line.trim().toLocaleUpperCase("pt-BR");
-    const isInstrumental = isInstrumentalLine(line);
-    const isMarker = isChorusLabel(normalized) || isInstrumental || normalized === "BIS" || isRepeatMarker(normalized);
-    const lineSpan = el("span", { class: isMarker ? "projected-song-marker" : "song-text-line" });
-    if (isInstrumental) lineSpan.append(el("span", { class: "projected-instrument-note", "aria-hidden": "true", text: "♪" }));
-    const segments = splitSongLineSegments(line);
-    segments.forEach((segment) => {
-      if (!segment) return;
-      const isVoiceMarker = isVoiceMarkerSegment(segment);
-      const isInlineRepeat = !isMarker && isInlineRepeatSegment(segment);
-      const isParenthetical = !isMarker && /^\([^()\r\n]+\)$/.test(segment) && !isInlineRepeat;
-      const finalLabel = !isMarker ? /^(\s*)(FINAL)(?=$|[\s:/-])(.*)$/i.exec(segment) : null;
-      if (isVoiceMarker) lineSpan.append(el("span", { class: "song-voice-marker", text: segment }));
-      else if (isInlineRepeat) lineSpan.append(el("span", { class: "song-repeat-marker", text: segment }));
-      else if (finalLabel) {
-        if (finalLabel[1]) lineSpan.append(document.createTextNode(finalLabel[1]));
-        lineSpan.append(el("span", { class: "projected-song-final-label", text: finalLabel[2] }));
-        if (finalLabel[3]) lineSpan.append(document.createTextNode(finalLabel[3]));
-      } else if (isParenthetical) lineSpan.append(el("span", { class: "song-parenthetical-highlight", text: segment }));
-      else lineSpan.append(document.createTextNode(segment));
-    });
-    if (isInstrumental) lineSpan.append(el("span", { class: "projected-instrument-note", "aria-hidden": "true", text: "♪" }));
-    return lineSpan;
-  }
-
-  function renderSongText(text) {
-    const lines = normalizeSongText(text).replace(/(?:\r?\n)+$/, "").split("\n");
-    const isChorus = lines.some(isChorusLabel);
-    const columns = songColumnRows(lines);
-    if (columns) {
-      const wrapper = el("span", { class: "song-text-lines song-columns" + (isChorus ? " is-chorus" : "") });
-      columns.forEach((row) => {
-        if (row.right === null) {
-          wrapper.append(el("span", { class: "song-column-span" }, [renderSongLine(row.left)]));
-        } else {
-          wrapper.append(el("span", { class: "song-column-left" }, [renderSongLine(row.left)]));
-          wrapper.append(el("span", { class: "song-column-right" }, [renderSongLine(row.right)]));
-        }
-      });
-      return wrapper;
-    }
-    const wrapper = el("span", { class: "song-text-lines" + (isChorus ? " is-chorus" : "") });
-    lines.forEach((line, index) => {
-      if (index > 0) wrapper.append(el("br"));
-      wrapper.append(renderSongLine(line));
-    });
-    return wrapper;
-  }
-
+  // ---------- prévia da projeção ----------
   function projectionTitle(number, title) {
     const clean = (title || "").trim().replace(/\s+/g, " ");
     if (!clean) return "(sem título)";
@@ -1318,8 +1294,8 @@
     }
   });
 
-  overlayAdd.addEventListener("mousedown", (event) => { if (event.target === overlayAdd && overlayPreview.hidden) closeAdd(); });
-  overlayEdit.addEventListener("mousedown", (event) => { if (event.target === overlayEdit && overlayPreview.hidden) closeEdit(); });
+  overlayAdd.addEventListener("mousedown", (event) => { if (event.target === overlayAdd && overlayPreview.hidden && (!stanzaScreen || !stanzaScreen.isOpen())) closeAdd(); });
+  overlayEdit.addEventListener("mousedown", (event) => { if (event.target === overlayEdit && overlayPreview.hidden && (!stanzaScreen || !stanzaScreen.isOpen())) closeEdit(); });
 
   document.addEventListener("keydown", (event) => {
     if (stanzaScreen && stanzaScreen.isOpen()) {

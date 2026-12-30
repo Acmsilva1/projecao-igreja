@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { createApp } from "../src/app.js";
-import { cleanStanzaText, classifyExtra, parseStanzaToModel, serializeStanzaModel, remapExtrasForLyricsEdit, centerStanzaModel, songColumnRows, normalizeSongText } from "../src/song-format.js";
+import { cleanStanzaText, classifyExtra, parseStanzaToModel, serializeStanzaModel, remapExtrasForLyricsEdit, centerStanzaModel, songColumnRows, normalizeSongText, modelToSublines, sublinesToModel } from "../src/song-format.js";
 import { createAuth } from "../src/auth.js";
 import { loadConfig } from "../src/config.js";
 import { openDatabase } from "../src/db.js";
@@ -278,21 +278,28 @@ test("abas Ilustrados e Avisos no novo padrão visual, script do painel e busca 
   assert.match(songsJs, /function clearSearchResults/);
 });
 
-test("celular: estrofes bloqueadas com botão Editar e tela dedicada de uma estrofe", async () => {
+test("desktop e celular: cards somente leitura com modal centralizado de edição por sublinhas", async () => {
   const cookie = (await login()).headers.get("set-cookie").split(";")[0];
   const home = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
   assert.match(home, /id="overlay-stanza" hidden/);
   assert.match(home, /id="stanza-edit-title"/);
-  assert.match(home, /id="stanza-edit-text" class="stanza-solo"/);
+  assert.match(home, /id="stanza-sublines"/);
+  assert.match(home, /id="stanza-edit-two-cols"/);
+  assert.match(home, /id="stanza-add-subline"/);
+  assert.match(home, /id="stanza-add-block-toggle"/);
+  assert.match(home, /id="stanza-block-picker" hidden/);
   assert.match(home, /id="stanza-edit-cancel"/);
   assert.match(home, /id="stanza-edit-done"/);
-  assert.match(home, /\.stanza-edit-btn\{display:none\}/);
-  assert.match(home, /\.stanza > textarea\.stanza-text\{display:none/);
-  assert.match(home, /\.editor > \.chips-bar\{display:none\}/);
+  assert.match(home, /\.stanza-edit-btn\{display:inline-flex/);
+  assert.match(home, /\.stanza-readonly\{display:block/);
+  assert.match(home, /width:min\(94vw,960px\)/);
   const js = await (await fetch(`${base}/admin/assets/songs.js`, { headers: { cookie } })).text();
-  assert.match(js, /data-act": "edit-stanza"|data-act=\\"edit-stanza/);
-  assert.match(js, /Editando Estrofe /);
-  assert.match(js, /Estrofe vazia — toque em Editar/);
+  assert.doesNotThrow(() => new Function(js), "songs.js deve ter sintaxe JS válida");
+  assert.match(js, /data-act": "edit-stanza"/);
+  assert.match(js, /subline-plus-btn/);
+  assert.match(js, /subline-popover/);
+  assert.match(js, /Editando /);
+  assert.match(js, /Estrofe vazia — clique em Editar estrofe/);
 });
 
 test("modal de confirmação estilizado em todas as páginas do /admin e nenhum diálogo nativo do navegador", async () => {
@@ -399,8 +406,8 @@ test("nova central /admin: tela inicial sem listão, script do editor e lista an
   assert.match(html, /Visualizar prévia/);
   assert.match(html, /src="\/admin\/assets\/songs\.js"/);
   assert.doesNotMatch(html, /<table>/);
-  for (const marker of ["(T)", "(H)", "(M)", "(S)", "(V)", "(SERVAS)", "(VARÕES)", "(2X)", "(3X)", "(2X NO FINAL)", "(2X NO INÍCIO)", "CORO", "CORO (2X)", "INSTRUMENTOS", "FINAL:"]) {
-    assert.ok(html.includes('data-marker="' + marker + '"'), "chip " + marker + " presente");
+  for (const blockMarker of ["CORO", "CORO (2X)", "BIS", "FINAL:", "INSTRUMENTOS"]) {
+    assert.ok(html.includes('data-block-marker="' + blockMarker + '"'), "bloco " + blockMarker + " presente");
   }
   const script = await fetch(`${base}/admin/assets/songs.js`, { headers: { cookie } });
   assert.equal(script.status, 200);
@@ -561,11 +568,39 @@ test("editor de estrofes: extras separados, 2x/5x, texto livre em laranja, duas 
   // Ida e volta em estrofes reais do banco sem corromper nem zerar nada
   const realSlides = db.prepare("SELECT text FROM song_slides LIMIT 300").all();
   assert.ok(realSlides.length > 0);
+  // Sublinhas: conversão modelo <-> sublinhas (1847, 49, INSTRUMENTOS, CORO e 300 estrofes reais)
+  const sub1847 = modelToSublines(m1847);
+  assert.equal(sub1847.length, 3);
+  assert.equal(sub1847[0].type, "lyric");
+  assert.equal(sub1847[0].text, "TU ÉS SANTO");
+  assert.equal(sub1847[0].extras[0].text, "(TU ÉS SANTO)");
+  const back1847 = sublinesToModel(sub1847, { twoColumns: true, dirty: true });
+  assert.ok(songColumnRows(serializeStanzaModel(back1847).split("\n")));
+
+  const subInstr = modelToSublines(parseStanzaToModel("INSTRUMENTOS"));
+  assert.equal(subInstr.length, 1);
+  assert.equal(subInstr[0].type, "block");
+  assert.equal(serializeStanzaModel(sublinesToModel(subInstr, { dirty: true })), "INSTRUMENTOS");
+
+  // Texto livre digitado na sublinha vira laranja com parênteses ao serializar
+  const subFree = [
+    { id: "r1", type: "lyric", text: "E LOUVO", extras: [{ id: "e1", text: "ELE É O MEU SENHOR", kind: "text", position: "end" }] },
+    { id: "r2", type: "lyric", text: "É DIGNO", extras: [{ id: "e2", text: "5x", kind: "repeat", position: "end" }] },
+  ];
+  assert.equal(
+    serializeStanzaModel(sublinesToModel(subFree, { dirty: true })),
+    "E LOUVO (ELE É O MEU SENHOR)\nÉ DIGNO (5X)"
+  );
+
   for (const row of realSlides) {
     const parsed = parseStanzaToModel(row.text);
     assert.equal(serializeStanzaModel(parsed), row.text);
     const forced = serializeStanzaModel(parsed, { forceSerialize: true });
     if (row.text.trim()) assert.ok(forced.trim().length > 0);
+    const subRows = modelToSublines(parsed);
+    const rebuilt = sublinesToModel(subRows, { twoColumns: parsed.twoColumns, dirty: true });
+    const rebuiltText = serializeStanzaModel(rebuilt);
+    if (row.text.trim()) assert.ok(rebuiltText.trim().length > 0);
   }
 });
 
@@ -577,11 +612,13 @@ test("API limpa espaços avulsos ao salvar e preserva duas colunas; UI expõe ex
   assert.match(home, /data-act="center-all"/);
   assert.match(home, /id="stanza-edit-center"/);
   assert.match(home, /id="stanza-edit-undo"/);
-  assert.match(home, /id="stanza-edit-extras"/);
-  assert.match(home, /data-marker="\(5X\)"/);
+  assert.match(home, /id="stanza-sublines"/);
+  assert.match(home, /id="stanza-edit-two-cols"/);
 
   const js = await (await fetch(`${base}/admin/assets/songs.js`, { headers: { cookie } })).text();
-  assert.match(js, /function renderExtrasBox/);
+  assert.match(js, /function modelToSublines/);
+  assert.match(js, /function sublinesToModel/);
+  assert.match(js, /\(5X\)/);
   assert.match(js, /function centerStanzaModel/);
   assert.match(js, /function songColumnRows/);
   assert.match(js, /function normalizeSongText/);
