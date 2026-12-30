@@ -575,6 +575,55 @@
       return pop;
     }
 
+    function removeLyricSubline(row) {
+      if (!state) return null;
+      const index = state.rows.indexOf(row);
+      if (index < 0 || row.type !== "lyric") return null;
+
+      state.undoSnapshot = {
+        rows: cloneSublines(state.rows),
+        twoColumns: state.twoColumns,
+        centered: state.centered,
+        dirty: state.dirty,
+      };
+      let target = row;
+      const lyricRows = state.rows.filter((r) => r.type === "lyric");
+      if (lyricRows.length <= 1) {
+        row.text = "";
+        row.extras = [];
+      } else {
+        const current = lyricRows.indexOf(row);
+        target = lyricRows[current + 1] || lyricRows[current - 1];
+        state.rows.splice(index, 1);
+      }
+      state.openPopoverRowId = null;
+      state.popoverPos = "end";
+      state.popoverAfterWord = "";
+      state.editingPosExtraId = null;
+      state.dirty = true;
+      renderSublines();
+      return target;
+    }
+
+    function createTrashIcon() {
+      const ns = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(ns, "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", "17");
+      svg.setAttribute("height", "17");
+      svg.setAttribute("fill", "none");
+      svg.setAttribute("stroke", "currentColor");
+      svg.setAttribute("stroke-width", "1.8");
+      svg.setAttribute("stroke-linecap", "round");
+      svg.setAttribute("stroke-linejoin", "round");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("focusable", "false");
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", "M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6");
+      svg.append(path);
+      return svg;
+    }
+
     function renderSublines() {
       if (!state) return;
       syncHeaderControls();
@@ -839,11 +888,28 @@
           extrasCell.append(renderPopover(row, currentLyricNum));
         }
 
+        const removeLineBtn = el("button", {
+          type: "button",
+          class: "subline-remove-btn",
+          title: "Remover sublinha",
+          "aria-label": "Remover linha " + currentLyricNum,
+          onclick: (event) => {
+            if (event && event.detail > 1) return;
+            const target = removeLyricSubline(row);
+            if (!target) return;
+            const targetInput = $$(".subline-input", sublinesBox).find((node) => node.getAttribute("data-row-id") === target.id);
+            const nextButton = targetInput && $(".subline-remove-btn", targetInput.parentElement);
+            if (nextButton) nextButton.focus({ preventScroll: true });
+          },
+        }, [createTrashIcon()]);
+        removeLineBtn.addEventListener("mousedown", (event) => event.preventDefault());
+
         sublinesBox.append(el("div", { class: "subline-row" }, [
           el("span", { class: "subline-num", text: String(currentLyricNum) }),
           input,
           plusBtn,
           extrasCell,
+          removeLineBtn,
         ]));
       });
     }
@@ -872,6 +938,9 @@
         state.rows = cloneSublines(state.undoSnapshot.rows);
         state.twoColumns = state.undoSnapshot.twoColumns;
         state.centered = state.undoSnapshot.centered;
+        if (state.undoSnapshot.dirty !== undefined) state.dirty = state.undoSnapshot.dirty;
+        state.openPopoverRowId = null;
+        state.editingPosExtraId = null;
         state.undoSnapshot = null;
         renderSublines();
       });

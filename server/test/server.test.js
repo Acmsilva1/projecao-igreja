@@ -6,7 +6,7 @@ import { after, before, test } from "node:test";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { createApp } from "../src/app.js";
-import { cleanStanzaText, classifyExtra, parseStanzaToModel, serializeStanzaModel, remapExtrasForLyricsEdit, centerStanzaModel, songColumnRows, normalizeSongText, modelToSublines, sublinesToModel } from "../src/song-format.js";
+import { cleanStanzaText, classifyExtra, parseStanzaToModel, serializeStanzaModel, remapExtrasForLyricsEdit, centerStanzaModel, songColumnRows, normalizeSongText, modelToSublines, sublinesToModel, cleanStanzaLine, createSublineId } from "../src/song-format.js";
 import { createAuth } from "../src/auth.js";
 import { loadConfig } from "../src/config.js";
 import { openDatabase } from "../src/db.js";
@@ -648,6 +648,161 @@ test("API limpa espaços avulsos ao salvar e preserva duas colunas; UI expõe ex
   assert.equal(del.status, 200);
 });
 
+test("remover sublinha renumera as linhas e preserva os extras das demais", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const home = await (await fetch(base + "/admin", { headers: { cookie } })).text();
+  assert.match(home, /\.subline-remove-btn\{/);
+  const js = await (await fetch(base + "/admin/assets/songs.js", { headers: { cookie } })).text();
+  assert.match(js, /title: "Remover sublinha"/);
+  assert.match(js, /"aria-label": "Remover linha " \+ currentLyricNum/);
+
+  class Node {
+    constructor(tag) {
+      this.tag = tag;
+      this.attrs = {};
+      this.children = [];
+      this.events = {};
+      this.className = "";
+      this.parentElement = null;
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k] ?? null; }
+    append(...nodes) {
+      for (const node of nodes) {
+        node.parentElement = this;
+        this.children.push(node);
+      }
+    }
+    addEventListener(type, fn) { (this.events[type] ||= []).push(fn); }
+    set textContent(value) { this.children = []; this.text = String(value); }
+    get textContent() { return this.text || ""; }
+    focus() {}
+    matches(selector) {
+      if (selector.startsWith(".")) return this.className.split(" ").includes(selector.slice(1));
+      return this.tag === selector;
+    }
+    querySelectorAll(selector) {
+      const found = [];
+      for (const child of this.children) {
+        if (child.matches(selector)) found.push(child);
+        found.push(...child.querySelectorAll(selector));
+      }
+      return found;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+    click() {
+      const event = { type: "click", detail: 1, target: this, preventDefault() {}, stopPropagation() {} };
+      for (const fn of this.events.click || []) fn(event);
+    }
+  }
+
+  const extract = (start, end) => {
+    const from = js.indexOf(start);
+    const to = js.indexOf(end, from);
+    assert.ok(from >= 0 && to > from, start);
+    return js.slice(from, to);
+  };
+  const source = extract("  function el(", "  function cloneModel(") +
+    extract("  function cloneSublines(", "  function pad(") +
+    extract("    function badgeLabelFor(", "    function renderPopover(") +
+    extract("    function removeLyricSubline(", "    if (addSublineBtn) {");
+  const box = new Node("div");
+  const undoBtn = new Node("button");
+  const document = {
+    createElement: (tag) => new Node(tag),
+    createElementNS: (_ns, tag) => new Node(tag),
+  };
+  const original = ["CORO", "PRIMEIRA LINHA (2X)", "SEGUNDA LINHA (SEGUNDA VOZ)", "TERCEIRA LINHA (5X)", "QUARTA LINHA"].join("\n");
+  const editor = new Function(
+    "document", "sublinesBox", "undoBtn", "state", "format",
+    "const { cleanStanzaLine, classifyExtra, createSublineId } = format;" +
+    "const $ = (s, r = sublinesBox) => r.querySelector(s);" +
+    "const $$ = (s, r = sublinesBox) => r.querySelectorAll(s);" +
+    "const centerBtn = null, twoColsCheck = null;" +
+    "const EXTRA_KIND_LABELS = { text: '2ª Voz', repeat: 'Repetição', voice: 'Voz' };" +
+    "function syncHeaderControls() { undoBtn.hidden = !state.undoSnapshot; }" +
+    "function focusInput() {} function renderPopover() { return document.createElement('div'); }" +
+    source +
+    "renderSublines(); return { renderSublines };"
+  );
+  const create = (text) => {
+    box.textContent = "";
+    undoBtn.events = {};
+    const state = {
+      rows: modelToSublines(parseStanzaToModel(text)),
+      dirty: false,
+      centered: false,
+      twoColumns: false,
+      undoSnapshot: null,
+      openPopoverRowId: null,
+      editingPosExtraId: null,
+    };
+    editor(document, box, undoBtn, state, { cleanStanzaLine, classifyExtra, createSublineId });
+    return state;
+  };
+
+  const state = create(original);
+  const initialRows = clonePlain(state.rows);
+  const initialLines = box.querySelectorAll(".subline-row");
+  assert.equal(initialLines.length, 4);
+  const second = initialLines[1];
+  const remove = second.querySelector(".subline-remove-btn");
+  assert.equal(remove.getAttribute("type"), "button");
+  assert.equal(remove.getAttribute("title"), "Remover sublinha");
+  assert.equal(remove.getAttribute("aria-label"), "Remover linha 2");
+  state.openPopoverRowId = state.rows.find((r) => r.text === "SEGUNDA LINHA").id;
+  remove.click();
+
+  assert.equal(state.dirty, true);
+  assert.equal(state.openPopoverRowId, null);
+  assert.deepEqual(box.querySelectorAll(".subline-num").map((n) => n.textContent), ["1", "2", "3"]);
+  assert.deepEqual(
+    box.querySelectorAll(".subline-remove-btn").map((n) => n.getAttribute("aria-label")),
+    ["Remover linha 1", "Remover linha 2", "Remover linha 3"]
+  );
+  const model = sublinesToModel(state.rows, { dirty: state.dirty });
+  assert.equal(model.lyrics, ["PRIMEIRA LINHA", "TERCEIRA LINHA", "QUARTA LINHA"].join("\n"));
+  assert.deepEqual(
+    model.extras.filter((ex) => ex.kind !== "block").map((ex) => [ex.line, ex.text]),
+    [[1, "(2X)"], [2, "(5X)"]]
+  );
+  assert.equal(
+    serializeStanzaModel(model),
+    ["CORO", "PRIMEIRA LINHA (2X)", "TERCEIRA LINHA (5X)", "QUARTA LINHA"].join("\n")
+  );
+
+  assert.equal(undoBtn.hidden, false);
+  undoBtn.click();
+  assert.deepEqual(clonePlain(state.rows), initialRows);
+  assert.equal(state.dirty, false);
+  assert.equal(undoBtn.hidden, true);
+
+  box.querySelectorAll(".subline-extra-del")
+    .find((n) => n.getAttribute("title") === "Remover extra")
+    .click();
+  assert.equal(box.querySelectorAll(".subline-row").length, 4);
+  assert.equal(state.rows.filter((r) => r.type === "lyric")[0].extras.length, 0);
+
+  const single = create(["CORO", "ÚNICA LINHA (2X)"].join("\n"));
+  box.querySelector(".subline-remove-btn").click();
+  const remaining = single.rows.filter((r) => r.type === "lyric");
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].text, "");
+  assert.deepEqual(clonePlain(remaining[0].extras), []);
+  assert.equal(box.querySelectorAll(".subline-input").length, 1);
+  assert.equal(box.querySelector(".subline-input").value, "");
+  assert.equal(single.dirty, true);
+  assert.equal(serializeStanzaModel(sublinesToModel(single.rows, { dirty: true })), "CORO");
+
+  const last = create("LINHA ÚNICA (3X)");
+  box.querySelector(".subline-remove-btn").click();
+  assert.equal(last.rows.length, 1);
+  assert.equal(serializeStanzaModel(sublinesToModel(last.rows, { dirty: true })), "");
+});
+
+function clonePlain(value) {
+  return JSON.parse(JSON.stringify(value));
+}
 test("rate limit no login", async () => {
   for (let i = 0; i < 3; i += 1) assert.equal((await login("errada-errada")).status, 401);
   assert.equal((await login("errada-errada")).status, 429);
