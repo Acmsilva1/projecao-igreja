@@ -6,6 +6,7 @@ import { after, before, test } from "node:test";
 import zlib from "node:zlib";
 import { DatabaseSync } from "node:sqlite";
 import { createApp } from "../src/app.js";
+import { cleanStanzaText, classifyExtra, parseStanzaToModel, serializeStanzaModel, remapExtrasForLyricsEdit, centerStanzaModel, songColumnRows, normalizeSongText } from "../src/song-format.js";
 import { createAuth } from "../src/auth.js";
 import { loadConfig } from "../src/config.js";
 import { openDatabase } from "../src/db.js";
@@ -314,7 +315,7 @@ test("modal de confirmação estilizado em todas as páginas do /admin e nenhum 
   }
   assert.ok(checked >= 5, "páginas verificadas: " + checked);
   const native = /\b(?:window\.)?(?:confirm|alert|prompt)\s*\(|on(?:submit|click)\s*=\s*["']return\s+confirm/;
-  for (const file of ["views.js", "admin-songs.js", "admin-panel.js", "admin-confirm.js", "app.js"]) {
+  for (const file of ["views.js", "admin-songs.js", "admin-songs-client.js", "song-format.js", "admin-panel.js", "admin-confirm.js", "app.js"]) {
     const source = fs.readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(source, native, file);
   }
@@ -496,6 +497,118 @@ test("API JSON da central: auth 401, busca, próximo número, criar, editar, dup
   assert.equal((await fetch(`${base}/admin/api/songs/${number + 1}`, { method: "DELETE", headers: { cookie, Origin: base } })).status, 404);
   assert.equal((await fetch(`${base}/admin/api/songs/abc`, { headers: { cookie } })).status, 404);
   assert.equal(db.prepare("SELECT count(*) AS c FROM songs_fts WHERE songs_fts MATCH 'central'").get().c, 0);
+});
+
+
+test("editor de estrofes: extras separados, 2x/5x, texto livre em laranja, duas colunas, Centralizar e ida-e-volta no banco", () => {
+  // Classificação de extras
+  assert.deepEqual(classifyExtra("2x"), { text: "(2X)", kind: "repeat" });
+  assert.deepEqual(classifyExtra("5X"), { text: "(5X)", kind: "repeat" });
+  assert.deepEqual(classifyExtra("(2x no final)"), { text: "(2X NO FINAL)", kind: "repeat" });
+  assert.deepEqual(classifyExtra("(H)"), { text: "(H)", kind: "voice" });
+  assert.deepEqual(classifyExtra("(SERVAS)"), { text: "(SERVAS)", kind: "voice" });
+  assert.deepEqual(classifyExtra("CORO (2X)"), { text: "CORO (2X)", kind: "block" });
+  assert.deepEqual(classifyExtra("INSTRUMENTOS"), { text: "INSTRUMENTOS", kind: "block" });
+  assert.deepEqual(classifyExtra("BIS"), { text: "BIS", kind: "block" });
+  assert.deepEqual(classifyExtra("TU ÉS SANTO"), { text: "(TU ÉS SANTO)", kind: "text" });
+  assert.deepEqual(classifyExtra("(TU ÉS SANTO)"), { text: "(TU ÉS SANTO)", kind: "text" });
+
+  // Louvor 1847: duas colunas e estrofe 9 com espaços sobrando no fim da linha
+  const s1847TwoCol = "TU ÉS SANTO       (TU ÉS SANTO)\nPODEROSO          (PODEROSO)\nTU ÉS DIGNO       (TU ÉS DIGNO)";
+  const m1847 = parseStanzaToModel(s1847TwoCol);
+  assert.equal(m1847.twoColumns, true);
+  assert.equal(m1847.lyrics, "TU ÉS SANTO\nPODEROSO\nTU ÉS DIGNO");
+  assert.equal(m1847.extras.length, 3);
+  assert.equal(m1847.extras[0].kind, "text");
+  assert.equal(serializeStanzaModel(m1847), s1847TwoCol);
+
+  const centered1847 = centerStanzaModel(m1847);
+  assert.equal(centered1847.twoColumns, false);
+  assert.equal(centered1847.centered, true);
+  assert.equal(serializeStanzaModel(centered1847), "TU ÉS SANTO (TU ÉS SANTO)\nPODEROSO (PODEROSO)\nTU ÉS DIGNO (TU ÉS DIGNO)");
+
+  const s1847Stanza9 = "E EU CANTO\nE LOUVO\nDIANTE DELE           \nME PROSTRO";
+  assert.equal(cleanStanzaText(s1847Stanza9), "E EU CANTO\nE LOUVO\nDIANTE DELE\nME PROSTRO");
+
+  // Louvor 49: mistura de linhas simples com linhas em duas colunas e estrofe só INSTRUMENTOS
+  const s49 = "PURIFICA-NOS, SENHOR,\nPOIS COM FÉ                (POIS COM FÉ)\nNÓS CLAMAMOS           (NÓS CLAMAMOS)";
+  const m49 = parseStanzaToModel(s49);
+  assert.equal(m49.twoColumns, true);
+  m49.dirty = true;
+  assert.ok(songColumnRows(serializeStanzaModel(m49).split("\n")));
+
+  const mInstr = parseStanzaToModel("INSTRUMENTOS");
+  assert.equal(mInstr.lyrics, "");
+  assert.equal(mInstr.extras.length, 1);
+  mInstr.dirty = true;
+  assert.equal(serializeStanzaModel(mInstr), "INSTRUMENTOS");
+
+  // Remover extra de linha própria não deixa linha vazia sobrando
+  const mCoro = parseStanzaToModel("CORO\nPURIFICA-NOS, SENHOR,");
+  mCoro.extras = [];
+  mCoro.dirty = true;
+  assert.equal(serializeStanzaModel(mCoro), "PURIFICA-NOS, SENHOR,");
+
+  // Inserir/remover linha na letra remapeia índices dos extras sem perdê-los
+  const remappedAdd = remapExtrasForLyricsEdit([{ line: 1, text: "(2X)" }, { line: 2, text: "(H)" }], "LINHA 1\nLINHA 2", "LINHA 1\nNOVA\nLINHA 2");
+  assert.deepEqual(remappedAdd.map((e) => e.line), [1, 3]);
+  const remappedDel = remapExtrasForLyricsEdit([{ line: 1, text: "(2X)" }, { line: 3, text: "(H)" }], "A\nB\nC", "A\nC");
+  assert.deepEqual(remappedDel.map((e) => e.line), [1, 2]);
+
+  // Normalização de vozes igual ao Electron
+  assert.equal(normalizeSongText("(H) EU TE LOUVO\nHOMENS\n(HOMENS)"), "EU TE LOUVO (H)\n(HOMENS)");
+
+  // Ida e volta em estrofes reais do banco sem corromper nem zerar nada
+  const realSlides = db.prepare("SELECT text FROM song_slides LIMIT 300").all();
+  assert.ok(realSlides.length > 0);
+  for (const row of realSlides) {
+    const parsed = parseStanzaToModel(row.text);
+    assert.equal(serializeStanzaModel(parsed), row.text);
+    const forced = serializeStanzaModel(parsed, { forceSerialize: true });
+    if (row.text.trim()) assert.ok(forced.trim().length > 0);
+  }
+});
+
+test("API limpa espaços avulsos ao salvar e preserva duas colunas; UI expõe extras, Centralizar e prévia com colunas", async () => {
+  const cookie = (await login()).headers.get("set-cookie").split(";")[0];
+  const home = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
+  assert.match(home, /grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(home, /\.song-text-lines\.song-columns\{/);
+  assert.match(home, /data-act="center-all"/);
+  assert.match(home, /id="stanza-edit-center"/);
+  assert.match(home, /id="stanza-edit-undo"/);
+  assert.match(home, /id="stanza-edit-extras"/);
+  assert.match(home, /data-marker="\(5X\)"/);
+
+  const js = await (await fetch(`${base}/admin/assets/songs.js`, { headers: { cookie } })).text();
+  assert.match(js, /function renderExtrasBox/);
+  assert.match(js, /function centerStanzaModel/);
+  assert.match(js, /function songColumnRows/);
+  assert.match(js, /function normalizeSongText/);
+
+  const jsonHeaders = { cookie, Origin: base, "Content-Type": "application/json" };
+  const next = (await (await fetch(`${base}/admin/api/songs/next-number`, { headers: { cookie } })).json()).nextNumber;
+  const created = await fetch(`${base}/admin/api/songs`, {
+    method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify({
+      number: next,
+      title: "TESTE LIMPEZA E COLUNAS",
+      stanzas: [
+        "  E EU CANTO  \nDIANTE DELE           \nME  PROSTRO\t",
+        "TU ÉS SANTO       (TU ÉS SANTO)\nPODEROSO          (PODEROSO)   ",
+        "INSTRUMENTOS",
+      ],
+    }),
+  });
+  assert.equal(created.status, 201);
+  const body = await created.json();
+  assert.equal(body.song.stanzas[0], "E EU CANTO\nDIANTE DELE\nME PROSTRO");
+  assert.equal(body.song.stanzas[1], "TU ÉS SANTO       (TU ÉS SANTO)\nPODEROSO          (PODEROSO)");
+  assert.equal(body.song.stanzas[2], "INSTRUMENTOS");
+
+  const del = await fetch(`${base}/admin/api/songs/${next}`, { method: "DELETE", headers: { cookie, Origin: base } });
+  assert.equal(del.status, 200);
 });
 
 test("rate limit no login", async () => {

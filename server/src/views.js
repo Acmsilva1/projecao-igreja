@@ -169,7 +169,38 @@ input.search-big{font-size:18px;padding:14px}
 .preview-title-strip{width:calc(100% + 8%);min-height:12.5%;flex:0 0 12.5%;display:grid;grid-template-columns:11% minmax(0,1fr) 11%;align-items:center;margin:-5% -4% 2%;padding:0 1.5%;box-sizing:border-box;background:linear-gradient(180deg,#a21c20,#720c12);color:#fff;box-shadow:0 2px 10px #0005;text-align:center}
 .preview-title-strip>span{color:#ffe5e5;font:700 clamp(7px,2.4cqh,36px)/1 "Segoe UI",sans-serif;text-align:left}
 .preview-title-strip>strong{grid-column:2;min-width:0;color:#fff;font:800 clamp(11px,5.75cqh,125px)/1.12 "Segoe UI",sans-serif;letter-spacing:.025em;text-shadow:0 1px 4px #0008;white-space:nowrap;overflow:hidden}
-.preview-text{width:100%;max-width:96%;min-height:0;flex:1;display:grid;place-items:center;align-self:center;overflow:hidden;margin:0;color:#fff;white-space:pre-wrap;font-weight:600;font-size:7.5cqh;line-height:1.2;text-align:center;text-shadow:0 2px 18px #001a2c}
+.preview-text{width:100%;max-width:96%;min-height:0;flex:1;display:grid;grid-template-columns:minmax(0,1fr);place-items:center;align-self:center;overflow:hidden;margin:0;color:#fff;white-space:pre-wrap;font-weight:600;font-size:7.5cqh;line-height:1.2;text-align:center;text-shadow:0 2px 18px #001a2c}
+.song-text-lines{display:block;width:100%;text-align:center}
+.song-text-lines.song-columns{display:inline-grid;width:auto;max-width:100%;grid-template-columns:max-content max-content;column-gap:1.1em;justify-content:center;text-align:left;white-space:pre}
+.song-columns>.song-column-span{grid-column:1 / -1;text-align:center}
+.song-columns>span{min-width:0}
+.stanza-text.is-centered,.stanza-solo.is-centered,.stanza-readonly.is-centered{text-align:center}
+.icon-btn.center-btn{display:inline-flex;align-items:center;gap:4px}
+.icon-btn.center-btn.is-active{border-color:#7770ec;color:#c5c2ff;background:#23214a}
+.icon-btn.undo-btn{border-color:#8a6a12;color:#ffdb70;background:#2a2414}
+.icon-btn svg{width:14px;height:14px;display:block;flex:0 0 auto}
+.stanzas-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:4px 0 8px}
+.stanzas-toolbar-group{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.stanza-extras{margin-top:8px;padding:8px 10px;border:1px solid #262b3b;border-radius:8px;background:#0d1018}
+.stanza-extras-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.stanza-extras-title{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#9ea5ba}
+.two-cols-toggle{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#c5c2ff;cursor:pointer;margin:0}
+.two-cols-toggle input{width:15px;height:15px;accent-color:#7770ec;margin:0}
+.extras-list{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.extras-empty{font-size:12px;color:#72788b;margin:0 0 6px}
+.extra-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:5px 7px;border-radius:7px;background:#151926;border:1px solid #262c3d}
+.extra-row input.extra-text-input{flex:1 1 150px;min-width:120px;padding:4px 8px;font-size:13px;font-weight:700;border-radius:6px;background:#0f131d;border:1px solid #30374c}
+.extra-row.extra-kind-voice input.extra-text-input{color:#68df99;border-color:#2f7a5a}
+.extra-row.extra-kind-repeat input.extra-text-input,.extra-row.extra-kind-block input.extra-text-input{color:#ffbb00;border-color:#8a6a12}
+.extra-row.extra-kind-text input.extra-text-input{color:#ffad55;border-color:#9e6224}
+.extra-row select,.extra-row input.extra-word-input{width:auto;max-width:100%;padding:4px 6px;font-size:12px;border-radius:6px;background:#0f131d;color:#d2d3de;border:1px solid #30374c}
+.extra-row input.extra-word-input{width:120px}
+.extra-remove-btn{padding:3px 8px;font-size:13px;line-height:1.1;background:#261820;border-color:#693044;color:#ff9fb5}
+.extra-add-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.extra-add-row input[data-extra-new-text]{flex:1 1 180px;min-width:140px;padding:6px 8px;font-size:13px;background:#151926}
+.extra-add-row select{width:auto;padding:6px 6px;font-size:12px;background:#151926;color:#d2d3de;border:1px solid #30374c;border-radius:6px}
+.extra-add-row button{padding:6px 10px;font-size:12px;font-weight:700}
+.stanza-modal-head-actions{display:flex;align-items:center;gap:6px}
 .song-text-lines.is-chorus{color:#ffe36a}
 .song-final-label,.projected-song-final-label{color:#ffe36a}
 .song-repeat-marker{color:#ffbb00;font-weight:800}
@@ -279,6 +310,11 @@ textarea.stanza-solo{flex:1 1 auto;min-height:0;height:auto;resize:none;overflow
 @media (max-width:640px){
   .editor > .chips-bar{display:none}
   .stanza > textarea.stanza-text{display:none;resize:none}
+  .stanza > .stanza-extras{display:none}
+  .stanza-modal-body .stanza-extras{margin-top:10px}
+  .extra-row,.extra-add-row{gap:6px}
+  .extra-row select,.extra-add-row select{min-height:36px;font-size:14px}
+  .extra-add-row input[data-extra-new-text]{min-height:36px;font-size:15px}
   textarea{resize:none}
   .stanza-readonly{display:block;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;user-select:none;-webkit-user-select:none;font-family:Consolas,monospace;font-size:16px;line-height:1.45;color:#e9eaf1;background:#171a24;border:1px solid #2a2f3d;border-radius:8px;padding:10px;min-height:48px;cursor:pointer}
   .stanza-readonly.is-empty{color:#858b9c;font-style:italic;font-family:inherit}
@@ -290,9 +326,9 @@ textarea.stanza-solo{flex:1 1 auto;min-height:0;height:auto;resize:none;overflow
 `;
 
 const CHIP_GROUPS = [
-  { title: "Vozes", cls: "voice", kind: "inline", items: [["(T)", "Todos"], ["(H)", "Homens"], ["(M)", "Mulheres"], ["(S)", "Servas / soprano"], ["(V)", "Varões"], ["(SERVAS)", "Servas"], ["(VARÕES)", "Varões"]] },
-  { title: "Repetições", cls: "repeat", kind: "inline", items: [["(2X)", "Repetir 2 vezes"], ["(3X)", "Repetir 3 vezes"], ["(2X NO FINAL)", "Repetir 2 vezes no final"], ["(2X NO INÍCIO)", "Repetir 2 vezes no início"]] },
-  { title: "Blocos", cls: "block", kind: "block", items: [["CORO", "Marca a linha de coro (amarela)"], ["CORO (2X)", "Coro repetido 2 vezes"], ["INSTRUMENTOS", "Parte instrumental (ganha ♪)"], ["FINAL:", "Indicação de final"]] },
+  { title: "Vozes", cls: "voice", kind: "voice", items: [["(T)", "Todos"], ["(H)", "Homens"], ["(M)", "Mulheres"], ["(S)", "Servas / soprano"], ["(V)", "Varões"], ["(SERVAS)", "Servas"], ["(VARÕES)", "Varões"]] },
+  { title: "Repetições", cls: "repeat", kind: "repeat", items: [["(2X)", "Repetir 2 vezes"], ["(3X)", "Repetir 3 vezes"], ["(4X)", "Repetir 4 vezes"], ["(5X)", "Repetir 5 vezes"], ["(2X NO FINAL)", "Repetir 2 vezes no final"], ["(2X NO INÍCIO)", "Repetir 2 vezes no início"]] },
+  { title: "Blocos", cls: "block", kind: "block", items: [["CORO", "Marca a linha de coro (amarela)"], ["CORO (2X)", "Coro repetido 2 vezes"], ["BIS", "Indicação de bis"], ["INSTRUMENTOS", "Parte instrumental (ganha ♪)"], ["FINAL:", "Indicação de final"]] },
 ];
 
 function chipsBar() {
@@ -302,9 +338,9 @@ function chipsBar() {
     ).join("");
     return '<span class="chip-title">' + group.title + "</span>" + chips;
   });
-  return '<div class="chips-bar" data-chips><div class="chip-group chip-row-voices">' + groups[0] + '</div><div class="chip-group chip-row-marks">' + groups[1] + groups[2] + "</div>" + '<span class="chips-hint">Marcadores de voz vão ao fim da linha; os demais itens entram onde está o cursor.</span></div>';
+  return '<div class="chips-bar" data-chips><div class="chip-group chip-row-voices">' + groups[0] + '</div><div class="chip-group chip-row-marks">' + groups[1] + groups[2] + "</div>" + '<span class="chips-hint">Clique para adicionar em "Extras e indicações" da estrofe ativa; texto livre no campo extra entra em laranja.</span></div>';
   //
-  return '<div class="chips-bar" data-chips>' + groups + '<span class="chips-hint">Marcadores de voz vão ao fim da linha; os demais itens entram onde está o cursor.</span></div>';
+  return '<div class="chips-bar" data-chips>' + groups + '<span class="chips-hint">Clique para adicionar em "Extras e indicações" da estrofe ativa; texto livre no campo extra entra em laranja.</span></div>';
 }
 
 function editorMarkup(id) {
@@ -316,6 +352,12 @@ function editorMarkup(id) {
     "</div>" +
     '<label class="cias-toggle"><input type="checkbox" data-field="cias"> Infantil (<code>CIAS&nbsp;-&nbsp;</code>) — coloca o prefixo no título; na projeção o número fica oculto</label>' +
     chipsBar() +
+    '<div class="stanzas-toolbar"><span class="muted" style="font-size:13px">Letra limpa na caixa principal; extras, repetições e parênteses no campo abaixo.</span>' +
+    '<div class="stanzas-toolbar-group">' +
+    '<button type="button" class="icon-btn center-btn" data-act="center-all" title="Centralizar todas as estrofes, limpar espaços avulsos e desativar duas colunas">' +
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M4 6.5h8M2.5 10h11M4.5 13.5h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Centralizar todas</button>' +
+    '<button type="button" class="icon-btn undo-btn" data-act="undo-center-all" hidden>Desfazer</button>' +
+    '</div></div>' +
     '<div class="stanzas" data-stanzas></div>' +
     '<div class="stanza-actions"><button type="button" class="secondary" data-act="add-stanza">+ Adicionar estrofe</button>' +
     '<button type="button" class="secondary" data-act="paste-toggle">Colar letra inteira e dividir</button></div>' +
@@ -361,9 +403,16 @@ export function songHomePage({ notice = "", version, total = null, nextNumber = 
     '<button type="button" class="secondary" id="preview-next">Próxima →</button><button type="button" id="preview-close">Fechar prévia (Esc)</button></div>' +
     "</div></div>" +
     '<div class="overlay stanza-overlay" id="overlay-stanza" hidden><div class="stanza-modal" role="dialog" aria-modal="true" aria-labelledby="stanza-edit-title">' +
-    '<div class="stanza-modal-head"><strong id="stanza-edit-title">Editando Estrofe 1</strong><button type="button" class="close-x" id="stanza-edit-close" aria-label="Cancelar edição da estrofe">×</button></div>' +
+    '<div class="stanza-modal-head"><strong id="stanza-edit-title">Editando Estrofe 1</strong>' +
+    '<div class="stanza-modal-head-actions">' +
+    '<button type="button" class="icon-btn center-btn" id="stanza-edit-center" title="Centralizar estrofe e limpar espaços avulsos">' +
+    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12M4 6.5h8M2.5 10h11M4.5 13.5h7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Centralizar</button>' +
+    '<button type="button" class="icon-btn undo-btn" id="stanza-edit-undo" hidden>Desfazer</button>' +
+    '<button type="button" class="close-x" id="stanza-edit-close" aria-label="Cancelar edição da estrofe">×</button>' +
+    '</div></div>' +
     '<div class="stanza-modal-body">' + chipsBar() +
-    '<textarea id="stanza-edit-text" class="stanza-solo" spellcheck="false" placeholder="Digite a estrofe (cada caixa vira um slide)"></textarea></div>' +
+    '<textarea id="stanza-edit-text" class="stanza-solo" spellcheck="false" placeholder="Digite apenas a letra da estrofe"></textarea>' +
+    '<div class="stanza-extras" id="stanza-edit-extras"></div></div>' +
     '<div class="stanza-modal-foot"><button type="button" class="secondary" id="stanza-edit-cancel">Cancelar</button><button type="button" id="stanza-edit-done">Concluir</button></div>' +
     "</div></div>" +
     '<script src="/admin/assets/songs.js" defer><\/script>';

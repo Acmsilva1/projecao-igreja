@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { bumpVersion, transaction } from "../db.js";
+import { cleanStanzaText } from "../song-format.js";
 
 export const STANZA_SEPARATOR = "---";
 const MAX_STANZAS = 100;
@@ -33,7 +34,7 @@ export function parseStanzas(text) {
   return String(text ?? "")
     .replace(/\r\n?/g, "\n")
     .split(/^[ \t]*---[ \t]*$/m)
-    .map((stanza) => stanza.replace(/^\n+|\s+$/g, ""))
+    .map((stanza) => cleanStanzaText(stanza))
     .filter((stanza) => stanza.trim().length > 0);
 }
 
@@ -51,7 +52,7 @@ export function validateSongInput(input) {
   if (number === null && !groupSong) errors.push("Deixe o número vazio somente para louvores do Grupo de Louvor com título iniciado por GL -.");
   if (number !== null && groupSong) errors.push("Louvores GL não recebem número. Deixe o campo vazio.");
   const stanzas = Array.isArray(input.stanzas)
-    ? input.stanzas.map((stanza) => (typeof stanza === "string" ? stanza.replace(/\r\n?/g, "\n").replace(/^\n+|\s+$/g, "") : ""))
+    ? input.stanzas.map((stanza) => (typeof stanza === "string" ? cleanStanzaText(stanza) : ""))
     : null;
   if (!stanzas || stanzas.length === 0) errors.push("Informe pelo menos uma estrofe.");
   else {
