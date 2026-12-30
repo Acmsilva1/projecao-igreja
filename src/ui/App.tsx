@@ -581,41 +581,35 @@ const PROJECTION_TRANSITIONS: Array<{ id: ProjectionTransition; title: string; d
 
 type BibleFontSize = ProjectionState["bibleFontSize"];
 
-const BIBLE_FONT_SIZES: Array<{ id: BibleFontSize; title: string; description: string; sample: number }> = [
-  { id: "compact", title: "Compacta", description: "Menor e com mais respiro. Boa para ler de perto ou em telas muito grandes.", sample: 15 },
-  { id: "medium", title: "Média", description: "Um pouco menor que o padrão, discreta e confortável.", sample: 18 },
-  { id: "balanced", title: "Padrão", description: "Equilibrada e profissional, legível de 1 m a 10 m.", sample: 21 },
-  { id: "large", title: "Grande", description: "Mais destaque para quem está mais longe.", sample: 25 },
-  { id: "xlarge", title: "Extra grande", description: "Máximo impacto, para leitura a 10 m ou mais em TV menor.", sample: 29 },
+const BIBLE_FONT_SIZES: Array<{ id: BibleFontSize; title: string; description: string }> = [
+  { id: "compact", title: "Compacta", description: "Menor e com mais respiro. Boa para ler de perto ou em telas muito grandes." },
+  { id: "medium", title: "Média", description: "Um pouco menor que o padrão, discreta e confortável." },
+  { id: "balanced", title: "Padrão", description: "Equilibrada e profissional, legível de 1 m a 10 m." },
+  { id: "large", title: "Grande", description: "Mais destaque para quem está mais longe." },
+  { id: "xlarge", title: "Extra grande", description: "Máximo impacto, para leitura a 10 m ou mais em TV menor." },
 ];
 
 function bibleFontSizeOf(state: ProjectionState): BibleFontSize {
   return state.bibleFontSize ?? "balanced";
 }
 
-function BibleFontSizePicker({ state, onSelect, compact = false }: { state: ProjectionState; onSelect: (size: BibleFontSize) => void; compact?: boolean }) {
+function BibleFontSizePicker({ state, onSelect }: { state: ProjectionState; onSelect: (size: BibleFontSize) => void }) {
   const current = bibleFontSizeOf(state);
-  if (compact) {
-    return <div className="bible-size-quick" role="group" aria-label="Tamanho da fonte da Bíblia">
-      <span>Tamanho da fonte</span>
-      {BIBLE_FONT_SIZES.map((item) => <button key={item.id} type="button" className={current === item.id ? "selected" : ""} aria-pressed={current === item.id} title={`${item.title}: ${item.description}`} onClick={() => onSelect(item.id)}>{item.title}</button>)}
-    </div>;
-  }
-  return <div className="bible-size-grid">{BIBLE_FONT_SIZES.map((item) => { const selected = current === item.id; return <button key={item.id} type="button" className={`bible-size-choice${selected ? " selected" : ""}`} aria-pressed={selected} onClick={() => onSelect(item.id)} title={`Usar tamanho ${item.title}`}>
-    <span className="bible-size-sample" style={{ fontSize: `${item.sample}px` }} aria-hidden="true">Aa</span>
-    <strong>{item.title}</strong><small>{item.description}</small>{selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
-  </button>; })}</div>;
+  return <div className="bible-size-quick" role="group" aria-label="Tamanho da fonte da Bíblia">
+    <span>Tamanho da fonte</span>
+    {BIBLE_FONT_SIZES.map((item) => <button key={item.id} type="button" className={current === item.id ? "selected" : ""} aria-pressed={current === item.id} title={`${item.title}: ${item.description}`} onClick={() => onSelect(item.id)}>{item.title}</button>)}
+  </div>;
 }
 
 
 type SongFontSize = ProjectionState["songFontSize"];
 
-const SONG_FONT_SIZES: Array<{ id: SongFontSize; title: string; description: string; sample: number }> = [
-  { id: "compact", title: "Compacta", description: "Menor que o padrão, com a letra mais discreta.", sample: 15 },
-  { id: "medium", title: "Média", description: "Um pouco menor que o padrão.", sample: 18 },
-  { id: "balanced", title: "Padrão", description: "Tamanho original do aplicativo, com o ajuste automático de sempre.", sample: 21 },
-  { id: "large", title: "Grande", description: "Maior que o padrão quando a estrofe tem espaço sobrando.", sample: 25 },
-  { id: "xlarge", title: "Extra grande", description: "Maior tamanho, para quem está mais longe.", sample: 29 },
+const SONG_FONT_SIZES: Array<{ id: SongFontSize; title: string; description: string }> = [
+  { id: "compact", title: "Compacta", description: "Menor que o padrão, com a letra mais discreta." },
+  { id: "medium", title: "Média", description: "Um pouco menor que o padrão." },
+  { id: "balanced", title: "Padrão", description: "Tamanho original do aplicativo, com o ajuste automático de sempre." },
+  { id: "large", title: "Grande", description: "Maior que o padrão quando a estrofe tem espaço sobrando." },
+  { id: "xlarge", title: "Extra grande", description: "Maior tamanho, para quem está mais longe." },
 ];
 
 function songFontSizeOf(state: ProjectionState): SongFontSize {
@@ -629,21 +623,15 @@ function songSizeClass(state: ProjectionState, illustrated: boolean) {
   return ` song-projection song-size-${size}`;
 }
 
-function SongFontSizePicker({ state, onSelect, compact = false }: { state: ProjectionState; onSelect: (size: SongFontSize) => void; compact?: boolean }) {
+function SongFontSizePicker({ state, onSelect }: { state: ProjectionState; onSelect: (size: SongFontSize) => void }) {
   const current = songFontSizeOf(state);
-  if (compact) {
-    return <div className="bible-size-quick song-size-quick" role="group" aria-label="Tamanho da fonte dos Louvores">
-      <span>Tamanho da fonte</span>
-      {SONG_FONT_SIZES.map((item) => <button key={item.id} type="button" className={current === item.id ? "selected" : ""} aria-pressed={current === item.id} title={`${item.title}: ${item.description}`} onClick={() => onSelect(item.id)}>{item.title}</button>)}
-    </div>;
-  }
-  return <div className="bible-size-grid song-size-grid">{SONG_FONT_SIZES.map((item) => { const selected = current === item.id; return <button key={item.id} type="button" className={`bible-size-choice song-size-choice${selected ? " selected" : ""}`} aria-pressed={selected} onClick={() => onSelect(item.id)} title={`Usar tamanho ${item.title}`}>
-    <span className="bible-size-sample song-size-sample" style={{ fontSize: `${item.sample}px` }} aria-hidden="true">Aa</span>
-    <strong>{item.title}</strong><small>{item.description}</small>{selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
-  </button>; })}</div>;
+  return <div className="bible-size-quick song-size-quick" role="group" aria-label="Tamanho da fonte dos Louvores">
+    <span>Tamanho da fonte</span>
+    {SONG_FONT_SIZES.map((item) => <button key={item.id} type="button" className={current === item.id ? "selected" : ""} aria-pressed={current === item.id} title={`${item.title}: ${item.description}`} onClick={() => onSelect(item.id)}>{item.title}</button>)}
+  </div>;
 }
 
-function TemplatesPanel({ state, notices, onSelectTheme, onSelectBibleTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition, onSelectTransition, onSelectBibleFontSize, onSelectSongFontSize }: {
+function TemplatesPanel({ state, notices, onSelectTheme, onSelectBibleTheme, onSelectDbNotice, onChooseNotice, onSetStandbyMode, onSetNoticePosition, onSelectTransition }: {
   state: ProjectionState;
   notices: StandbyNoticeItem[];
   onSelectTheme: (source: ProjectionState["slideBackgroundSource"]) => void;
@@ -653,8 +641,6 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectBibleTheme, onS
   onSetStandbyMode: (mode: ProjectionState["standbyMode"]) => void;
   onSetNoticePosition: (position: number, count: number) => void;
   onSelectTransition: (transition: ProjectionTransition) => void;
-  onSelectBibleFontSize: (size: BibleFontSize) => void;
-  onSelectSongFontSize: (size: SongFontSize) => void;
 }) {
   const [noticePosition, setNoticePosition] = useState(state.standbyNoticePosition);
   const [noticeCount, setNoticeCount] = useState(state.standbyNoticeSlideCount);
@@ -699,12 +685,6 @@ function TemplatesPanel({ state, notices, onSelectTheme, onSelectBibleTheme, onS
         <span className={`transition-choice-sample sample-${item.id}`} aria-hidden="true" />
         <strong>{item.title}</strong><small>{item.description}</small>{selected && <b className="theme-selected-check" aria-label="Selecionado">✓</b>}
       </button>; })}</div>
-    </section>
-    <section className="templates-section bible-size-template-section"><div className="templates-section-title"><div><h3>Tamanho da fonte da Bíblia</h3><p>Vale só para a projeção de versículos; os louvores não mudam. O ajuste automático continua reduzindo versículos longos para nunca cortar o texto. A escolha fica salva e aparece na hora na projeção e na prévia.</p></div><span className="template-current">Ativo: {BIBLE_FONT_SIZES.find((item) => item.id === bibleFontSizeOf(state))?.title}</span></div>
-      <BibleFontSizePicker state={state} onSelect={onSelectBibleFontSize} />
-    </section>
-    <section className="templates-section song-size-template-section"><div className="templates-section-title"><div><h3>Tamanho da fonte dos Louvores</h3><p>Vale só para louvores projetados em texto; a Bíblia e os slides infantis ilustrados não mudam. No Padrão, o louvor segue exatamente o tamanho original do aplicativo. O ajuste automático continua reduzindo estrofes longas para nunca cortar o texto. A escolha fica salva e aparece na hora na projeção e na prévia.</p></div><span className="template-current">Ativo: {SONG_FONT_SIZES.find((item) => item.id === songFontSizeOf(state))?.title}</span></div>
-      <SongFontSizePicker state={state} onSelect={onSelectSongFontSize} />
     </section>
     <section className="templates-section standby-template-section"><div className="templates-section-title"><div><h3>Template da tela de espera</h3><p>Use a página inicial do desktop como Padrão, clique em um aviso da biblioteca abaixo ou salve um novo arquivo (PNG, JPG, PDF ou PPTX).</p></div><button className="personal-select-button" onClick={onChooseNotice}>Novo aviso (PNG/JPG/PDF/PPTX)</button></div>
       <div className="template-choice-row">
@@ -2092,7 +2072,7 @@ export function App() {
                         {showingIllustrated ? "Modo texto" : "Modo ilustrado"}
                       </button>
                     )}
-                    {!showingIllustrated && <SongFontSizePicker compact state={state} onSelect={(size) => { void selectSongFontSize(size); }} />}
+                    {!showingIllustrated && <SongFontSizePicker state={state} onSelect={(size) => { void selectSongFontSize(size); }} />}
                   </div>
                   {showingIllustrated && selectedSong.illustratedSlides ? (
                     <VerticalSlideList key={"illustrated:" + selectedSong.id} className="illustrated-slide-grid illustrated-slide-cascade" activePosition={selectedPosition} groupKey={"illustrated:" + selectedSong.id} label="Prévia dos slides ilustrados">
@@ -2303,7 +2283,7 @@ export function App() {
               {multiSelectionEnabled && <>
                 <span className="bible-multi-guidance" aria-live="polite">Selecione até 3 versículos <strong>({selectedMultiVerses.length} selecionados)</strong></span>
               </>}
-              <BibleFontSizePicker compact state={state} onSelect={(size) => { void selectBibleFontSize(size); }} />
+              <BibleFontSizePicker state={state} onSelect={(size) => { void selectBibleFontSize(size); }} />
             </div>
             <div className="bible-verse-list" aria-label="Versículos do capítulo" ref={bibleVerseListRef}>
               {(bibleChapter?.verses ?? []).map((verse) => <article className={`bible-verse${multiSelectionEnabled && selectedMultiVerses.length > 0 ? (selectedMultiVerses.includes(verse.verse) ? " selected" : "") : (verse.verse === selectedVerse ? " selected" : "")}`} data-verse={verse.verse} key={verse.verse} onClick={() => multiSelectionEnabled ? toggleMultiVerse(verse.verse) : biblePanelShowsLiveChapter && !multiSelectionEnabled ? void goToLiveBibleVerse(verse.verse) : chooseBibleVerse(verse.verse)} title={biblePanelShowsLiveChapter ? "Clique para mostrar este versículo do capítulo atual no telão" : "Clique para escolher este versículo e adicioná-lo à lista"}>
@@ -2338,8 +2318,6 @@ export function App() {
             onSetStandbyMode={(mode) => { void selectStandbyMode(mode); }}
             onSetNoticePosition={(position, count) => { void setNoticePosition(position, count); }}
             onSelectTransition={(transition) => { void selectProjectionTransition(transition); }}
-            onSelectBibleFontSize={(size) => { void selectBibleFontSize(size); }}
-            onSelectSongFontSize={(size) => { void selectSongFontSize(size); }}
           />}
           {error && <p className="error-banner">{error}</p>}
         </section>

@@ -86,14 +86,15 @@ test("Bíblia e slides ilustrados não recebem a classe dos Louvores e o ajuste 
   assert.match(body, /const high = Number\.parseFloat\(getComputedStyle\(text\)\.fontSize\);/);
 });
 
-test("controles: aba Louvores (oculto no modo ilustrado) e seção própria em Templates abaixo da Bíblia", () => {
-  assert.match(app, /\{!showingIllustrated && <SongFontSizePicker compact state=\{state\}/);
-  const bibleIdx = app.indexOf("bible-size-template-section");
-  const songIdx = app.indexOf("song-size-template-section");
-  const standbyIdx = app.indexOf("standby-template-section");
-  assert.ok(bibleIdx > 0 && songIdx > bibleIdx && standbyIdx > songIdx);
-  assert.match(app, /<h3>Tamanho da fonte dos Louvores<\/h3><p>Vale só para louvores projetados em texto; a Bíblia e os slides infantis ilustrados não mudam\./);
+test("controles: tamanho da fonte fica somente na área do operador, fora de Templates", () => {
+  assert.match(app, /\{!showingIllustrated && <SongFontSizePicker state=\{state\}/);
+  assert.match(app, /<BibleFontSizePicker state=\{state\} onSelect=\{\(size\) => \{ void selectBibleFontSize\(size\); \}\}/);
+  const templates = section(app, "function TemplatesPanel(", "function StanzaPreviewCard(");
+  assert.doesNotMatch(templates, /FontSizePicker|size-template-section|Tamanho da fonte d/);
+  assert.match(templates, /transition-template-section/);
+  assert.match(templates, /standby-template-section/);
   assert.match(app, /window\.projectionApp\.setSongFontSize\(size\)/);
+  assert.match(app, /window\.projectionApp\.setBibleFontSize\(size\)/);
 });
 
 test("seletor de fonte continua clicável durante a projeção ativa", () => {
